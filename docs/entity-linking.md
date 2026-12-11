@@ -80,7 +80,7 @@ baseline models, no network): all 259 re-signed.
 | Source | Documents | With links | With a row of 75+ | Filing company found |
 | --- | --- | --- | --- | --- |
 | NSE | 71 | 61 | 61 | 61 |
-| BSE | 50 | 22 | 22 | 21 |
+| BSE | 50 | 22 | 22 | 22 |
 | Economic Times | 50 | 18 | 10 | |
 | BusinessLine | 49 | 17 | 14 | |
 | Business Standard | 35 | 18 | 13 | |
