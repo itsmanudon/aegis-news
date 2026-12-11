@@ -26,7 +26,7 @@ Neither feature migration was rebased. `mvp_merge_0001` is a no-op merge revisio
 
 ## Processing and evidence
 
-`NewsIngestionWorkflow` executes `prepare_ingestion` (acquire/validate/hash/store raw and media/persist ingestion), `normalize_ingestion`, `commit_ingestion` (document, explicit media links and ingestion outbox), then independently retryable `analyze_entities`, `analyze_topics`, `analyze_sentiment`, `generate_embedding`, `resolve_entities`, `extract_events`, and `record_provenance`.
+`NewsIngestionWorkflow` executes `prepare_ingestion` (acquire/validate/hash/store raw and media/persist ingestion), `normalize_ingestion`, `commit_ingestion` (document, explicit media links and ingestion outbox), then independently retryable `analyze_entities`, `analyze_topics`, `analyze_sentiment`, `generate_embedding`, `resolve_entities`, `link_entities` (N2a, behind the workflow patch `link-entities-v1`; see `docs/entity-linking.md`), `extract_events`, and `record_provenance`.
 
 All storage, SQL, inference, wall-clock use, random IDs and cryptography stay in activities. Stable workflow/task IDs and transaction locks make repeated activities idempotent. A distinct analysis run key creates new immutable analyses. Each analysis, its permitted materializations and its outbox messages commit together. Provider/model/version/configuration hash/creation and availability times are preserved. Resolver output retains separate analysis lineage; extraction mentions remain model output and are not promoted into canonical entities. Curated demo entities are seeded independently. Events carry producing analysis IDs and revision-safe links. Existing classification contracts continue to require event ID and revision.
 

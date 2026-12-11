@@ -43,9 +43,9 @@ of the job (below).
 | NSE Corporate Actions (`Corporate_action.xml`) | `nse_filings` | On, times not trusted | Item times look like a 12-hour clock without AM/PM (12:12:12 at 14:57 IST, 03:12:12 at 15:20 IST for the same items). `published_at` is left unknown; the raw text is in `filing.exchange_time` |
 | NSE Insider Trading (`Insider_Trading.xml`) | `nse_filings` | On | Repeats items: 20 items, 12 distinct. Dedup keeps one |
 | BSE Corporate Announcements (`data/xml/announcements.xml`) | `bse_filings` | On | Plain requests accepted. About 2.3 MB and 7,200 items; every item carries the scrip code, none a category. No ETag (Cache-Control max-age 60), so every poll reads it whole. About 4,200 items are mutual fund NAV notices (seven-digit codes, many sharing one PDF); excluded |
-| Economic Times Markets | `rss` | On | robots.txt allows the feed. Times Group terms allow personal, non-commercial use; the RSS terms page was not read |
-| Business Standard Markets | `rss` | On | robots.txt allows the feed; terms page not read |
-| The Hindu BusinessLine Markets | `rss` | On | robots.txt allows the feed; terms page not read |
+| Economic Times Markets | `rss` | On, local only | robots.txt allows the feed. Times Group terms allow personal, non-commercial use; the RSS terms page was not read. Held out of the feed (`docs/feed.md`) until the owner confirms the terms |
+| Business Standard Markets | `rss` | On, local only | robots.txt allows the feed; terms page not read. Held out of the feed until the owner confirms the terms |
+| The Hindu BusinessLine Markets | `rss` | On, local only | robots.txt allows the feed; terms page not read. Held out of the feed until the owner confirms the terms |
 | Moneycontrol Market Reports | `rss` | Off | robots.txt allows `/rss/`. Stale: the newest of its 4 items is from 23 Apr 2024. Find a current Moneycontrol feed first |
 | Mint Markets | `rss` | Off | A summary of the HT Media terms says they cover Mint's RSS feeds and prohibit automated crawling. Enable only after the owner reads the terms |
 
@@ -87,8 +87,8 @@ Filing items are titled with the company name only, so the headline is
 
 The NSE symbol comes from the attachment's file name (`TITAN_10122026235956_...`) when
 there is one, so it is best-effort and unverified (one live example read `NAUKRI2`);
-5 of 50 announcements in the live run had one. N2 should link filings by company name
-(the company list below) and use the symbol only as a hint.
+5 of 50 announcements in the live run had one. N2a links filings by scrip code and company name and uses the symbol only as a hint
+(`docs/entity-linking.md`).
 
 ## Running it
 

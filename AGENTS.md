@@ -36,6 +36,9 @@ main <- dev <- feat/* | fix/* | chore/*
   an explicit local run.
 - Kite data never goes into Aegis. The Indian company list comes from exchange files
   (`scripts/india_instruments.py`, docs/instruments.md).
+- A publisher whose terms the owner has not confirmed stays local: list it in
+  `aegis/intelligence/hold.py` so the feed leaves it out (docs/feed.md). Only the owner
+  takes one off that list.
 
 ## graphify
 

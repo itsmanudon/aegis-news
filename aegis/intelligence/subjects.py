@@ -1,5 +1,6 @@
 """The company an exchange filing is about, read from the collector's evidence."""
 
+import re
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -37,6 +38,24 @@ def filing_of(session: Session, document_id: str) -> dict[str, Any] | None:
     return None
 
 
+# Abbreviations BSE writes in company names ("Bharat Petroleum Corpn Ltd"). Only
+# unambiguous ones: each stands for one word in every listed name that uses it.
+ABBREVIATIONS = {
+    "corpn": "corporation",
+    "inds": "industries",
+    "engg": "engineering",
+    "mfg": "manufacturing",
+    "intl": "international",
+}
+
+
+def company_keys(company: str) -> set[str]:
+    """Match keys of a filing's company name, as written and with abbreviations expanded."""
+    words = re.findall(r"\w+", company)
+    expanded = " ".join(ABBREVIATIONS.get(word.casefold(), word) for word in words)
+    return set(match_keys(company)) | set(match_keys(expanded))
+
+
 def listed(session: Session, venue: str, identifier: str) -> set[str]:
     return set(
         session.scalars(
@@ -65,7 +84,7 @@ def filing_subject(session: Session, filing: dict[str, Any] | None) -> Subject |
     symbol = filing.get("symbol")
     by_symbol = listed(session, "XNSE", str(symbol)) if symbol else set()
     company = filing.get("company")
-    keys = set(match_keys(company)) if company else set()
+    keys = company_keys(str(company)) if company else set()
     by_name = (
         set(session.scalars(select(EntityNameRow.entity_id).where(EntityNameRow.key.in_(keys))))
         if keys
