@@ -2,7 +2,7 @@
 
     python -m aegis.jobs.reanalyse DOCUMENT_ID [DOCUMENT_ID ...]
 
-Each document gets a new run: all seven analyses again with the current profile, then a new
+Each document gets a new run: all nine analyses again with the current profile, then a new
 signed manifest. Its feed bundle moves forward, so consumers receive the new analyses on
 their next sync. Runs in-process with the daily job's settings and key handling; Temporal
 is not needed. Prints a JSON report and exits 0 only if every document was re-signed.
@@ -24,7 +24,17 @@ from aegis.security.keys import FileKeyProvider
 from aegis.settings import Settings, get_settings
 from apps.worker.intelligence_activities import IntelligenceActivities
 
-TASKS = ("entities", "topics", "sentiment", "embedding", "resolution", "linking", "events")
+TASKS = (
+    "entities",
+    "topics",
+    "sentiment",
+    "embedding",
+    "resolution",
+    "linking",
+    "india_events",
+    "novelty",
+    "events",
+)
 
 
 async def reanalyse(settings: Settings, document_ids: list[str]) -> dict[str, str]:

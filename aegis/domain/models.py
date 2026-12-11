@@ -175,6 +175,63 @@ class EntityLinkResult(DomainRecord):
     mentions: int = Field(ge=0)
 
 
+IndiaEventLabel = Literal[
+    "results",
+    "guidance",
+    "order_win",
+    "acquisition_merger",
+    "fund_raise",
+    "dividend",
+    "buyback",
+    "bonus_split",
+    "rating_change",
+    "management_change",
+    "pledge",
+    "insider_trade",
+    "bulk_block_deal",
+    "regulatory_action",
+    "litigation",
+    "plant_disruption",
+    "sector_policy",
+    "board_meeting",
+    "routine",
+    "other",
+]
+
+
+class IndiaEventResult(DomainRecord):
+    """An event type from India taxonomy v2 (docs/event-taxonomy.md).
+
+    ``rule`` says where the label came from: the exchange feed itself (results, board
+    meetings, insider trading), the exchange's category for the filing, or keyword rules
+    over the headline and summary. ``category`` keeps the exchange's own text.
+    """
+
+    result_type: Literal["india_event"] = "india_event"
+    label: IndiaEventLabel
+    confidence: Confidence
+    rule: Literal["exchange_feed", "exchange_category", "keywords"]
+    category: str | None = Field(default=None, max_length=512)
+
+
+class NoveltyResult(DomainRecord):
+    """Near-duplicate cluster and novelty, for the document or for one linked entity.
+
+    The row without ``entity_id`` is the document's: its cluster, the earlier document it
+    nearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours
+    before this one that tell the same story; ``novelty`` is 100 for the first and halves
+    with each.
+    """
+
+    result_type: Literal["novelty"] = "novelty"
+    entity_id: EntityId | None = None
+    cluster_id: DocumentId
+    duplicate_of: DocumentId | None = None
+    similarity: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    earlier: int = Field(ge=0)
+    novelty: int = Field(ge=0, le=100)
+
+
 class EntityExtractionResult(DomainRecord):
     result_type: Literal["entity_extraction"] = "entity_extraction"
     surface: NonEmpty
@@ -218,6 +275,8 @@ ModelOutput = Annotated[
     | EntityExtractionResult
     | EntityResolutionResult
     | EntityLinkResult
+    | IndiaEventResult
+    | NoveltyResult
     | EmbeddingResult
     | EventExtractionResult
     | EventClassificationResult,
@@ -234,6 +293,8 @@ class AnalysisResult(DomainRecord):
         "entity_extraction",
         "entity_resolution",
         "entity_link",
+        "india_event",
+        "novelty",
         "embedding",
         "event_extraction",
         "event_classification",

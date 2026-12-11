@@ -16,6 +16,8 @@
               "entity_extraction",
               "entity_resolution",
               "entity_link",
+              "india_event",
+              "novelty",
               "embedding",
               "event_extraction",
               "event_classification"
@@ -65,6 +67,8 @@
                   "entity_resolution": "#/components/schemas/EntityResolutionResult",
                   "event_classification": "#/components/schemas/EventClassificationResult",
                   "event_extraction": "#/components/schemas/EventExtractionResult",
+                  "india_event": "#/components/schemas/IndiaEventResult",
+                  "novelty": "#/components/schemas/NoveltyResult",
                   "sentiment": "#/components/schemas/SentimentResult",
                   "topic": "#/components/schemas/TopicResult"
                 },
@@ -85,6 +89,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/EntityLinkResult"
+                },
+                {
+                  "$ref": "#/components/schemas/IndiaEventResult"
+                },
+                {
+                  "$ref": "#/components/schemas/NoveltyResult"
                 },
                 {
                   "$ref": "#/components/schemas/EmbeddingResult"
@@ -2079,6 +2089,84 @@
         "title": "IdentityResponse",
         "type": "object"
       },
+      "IndiaEventResult": {
+        "additionalProperties": false,
+        "description": "An event type from India taxonomy v2 (docs/event-taxonomy.md).\n\n``rule`` says where the label came from: the exchange feed itself (results, board\nmeetings, insider trading), the exchange's category for the filing, or keyword rules\nover the headline and summary. ``category`` keeps the exchange's own text.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "enum": [
+              "results",
+              "guidance",
+              "order_win",
+              "acquisition_merger",
+              "fund_raise",
+              "dividend",
+              "buyback",
+              "bonus_split",
+              "rating_change",
+              "management_change",
+              "pledge",
+              "insider_trade",
+              "bulk_block_deal",
+              "regulatory_action",
+              "litigation",
+              "plant_disruption",
+              "sector_policy",
+              "board_meeting",
+              "routine",
+              "other"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "result_type": {
+            "const": "india_event",
+            "default": "india_event",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "rule": {
+            "enum": [
+              "exchange_feed",
+              "exchange_category",
+              "keywords"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "confidence",
+          "rule"
+        ],
+        "title": "IndiaEventResult",
+        "type": "object"
+      },
       "IngestionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2538,6 +2626,84 @@
           "evidence_kind"
         ],
         "title": "NewsEvent",
+        "type": "object"
+      },
+      "NoveltyResult": {
+        "additionalProperties": false,
+        "description": "Near-duplicate cluster and novelty, for the document or for one linked entity.\n\nThe row without ``entity_id`` is the document's: its cluster, the earlier document it\nnearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours\nbefore this one that tell the same story; ``novelty`` is 100 for the first and halves\nwith each.",
+        "properties": {
+          "cluster_id": {
+            "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "earlier": {
+            "minimum": 0.0,
+            "title": "Earlier",
+            "type": "integer"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "pattern": "^ent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "novelty": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Novelty",
+            "type": "integer"
+          },
+          "result_type": {
+            "const": "novelty",
+            "default": "novelty",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "earlier",
+          "novelty"
+        ],
+        "title": "NoveltyResult",
         "type": "object"
       },
       "ObjectReference": {

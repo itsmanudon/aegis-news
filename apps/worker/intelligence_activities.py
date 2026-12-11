@@ -11,7 +11,9 @@ from temporalio.exceptions import ApplicationError
 from aegis.ingestion.service import IngestionService
 from aegis.intelligence.engine import IntelligenceEngine
 from aegis.intelligence.errors import IntelligenceError, InvalidPrediction, ModelUnavailable
+from aegis.intelligence.india_events import IndiaEventClassifier
 from aegis.intelligence.linking import EntityLinker
+from aegis.intelligence.novelty import NoveltyScorer
 from aegis.intelligence.pipeline import AnalysisPipeline, stable_id
 from aegis.observability.logging import correlation_id_context
 from aegis.provenance.service import canonical
@@ -31,6 +33,8 @@ class IntelligenceActivities:
     ) -> None:
         self.ingestion, self.engine, self.pipeline = ingestion, engine, pipeline
         self.linker = EntityLinker()
+        self.india_events = IndiaEventClassifier()
+        self.novelty = NoveltyScorer()
         # Strict: a missing model or an invalid prediction fails the workflow before it
         # signs, instead of signing a document that lacks that analysis.
         self.strict = strict
@@ -84,6 +88,16 @@ class IntelligenceActivities:
                             context.body,
                             context.isins,
                         )
+                    case "india_events":
+                        document, filing = await asyncio.to_thread(
+                            self.pipeline.filing, document_id
+                        )
+                        result = self.india_events.classify(document, filing)
+                    case "novelty":
+                        document, current, linked, earlier = await asyncio.to_thread(
+                            self.pipeline.novelty_context, document_id, run_key
+                        )
+                        result = self.novelty.score(document, current, linked, earlier)
                     case _:
                         raise ValueError("unknown AI task")
             except IntelligenceError as exc:
@@ -135,6 +149,14 @@ class IntelligenceActivities:
     async def linking(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
         return await self.analyze("linking", document_id, run_key, correlation_id)
 
+    @activity.defn(name="classify_india_events")
+    async def india(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
+        return await self.analyze("india_events", document_id, run_key, correlation_id)
+
+    @activity.defn(name="score_novelty")
+    async def novel(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
+        return await self.analyze("novelty", document_id, run_key, correlation_id)
+
     @activity.defn(name="extract_events")
     async def events(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
         return await self.analyze("events", document_id, run_key, correlation_id)
@@ -183,6 +205,8 @@ class IntelligenceActivities:
             self.embedding,
             self.resolution,
             self.linking,
+            self.india,
+            self.novel,
             self.events,
             self.provenance,
         ]
