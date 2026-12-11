@@ -81,13 +81,22 @@ aliases ("Airtel", "SBI", "L&T", "Goldman Sachs", "3M").
 `scripts/india_instruments.py` builds a seed file of every company listed on NSE or BSE,
 from exchange files only (never Kite data):
 
-- NSE's equity list `EQUITY_L.csv` (symbol, name, ISIN), from
-  `nsearchives.nseindia.com/content/equities/EQUITY_L.csv`.
-- A BSE equity bhavcopy in the UDiFF format (scrip code, ISIN, name), from
-  `www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_<YYYYMMDD>_F_0000.CSV`.
-  It lists the scrips that traded that day, so a company with no BSE trade that day gets
-  no BSE code. Only company equity shares are kept (ISIN `INE…` with security code `01`
-  in characters 8-9); debentures and funds in the same file are left out.
+- NSE's equity lists (symbol, name, ISIN): the main board's `EQUITY_L.csv` from
+  `nsearchives.nseindia.com/content/equities/EQUITY_L.csv` and the SME (Emerge) board's
+  `SME_EQUITY_L.csv` from `nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv`.
+- BSE's equity scrip master `BSE_EQ_SCRIP_<DDMMYYYY>.csv` (scrip code, ISIN, name, type,
+  status), inside the `scrip.zip` BSE publishes for members at
+  `www.bseindia.com/downloads/Help/file/scrip.zip`. It lists every scrip, traded that day
+  or not, including suspended ones (they still file). Kept: type `EQ`, ISIN `INE…`; left
+  out: the `1xxxxx` codes with a `#` ticker (a main-board scrip repeated under a second
+  settlement), debt (`DB`, `GS`), funds (`MF`) and partly paid lines (`IN9…`). BSE's list
+  of scrips API (`api.bseindia.com/…/ListofScripData`) refuses plain requests (403), so it
+  is not used. A UDiFF equity bhavcopy is still accepted in `--bse`, but it lists only the
+  scrips that traded that day.
+- Only company equity shares are kept (ISIN `INE…` with security code `01` in characters
+  8-9) unless NSE lists the ISIN; debentures and funds are left out. BSE cuts names at
+  30 characters: where the cut falls inside the closing "Limited"/"Ltd" ("… Limite",
+  "… L") the word is put back; other cut words ("… Finance & Commo") stay as BSE wrote them.
 - [`data/instruments/india_aliases.json`](../data/instruments/india_aliases.json): hand-kept
   aliases keyed by NSE symbol ("RIL", "SBI", "HDFC Bank", "L&T"). Leave out names that
   fit several companies ("HDFC", "Tata", "Adani", "Bajaj").
@@ -103,7 +112,8 @@ would be a wrong alias for another company. The same inputs always give the same
 ```sh
 python scripts/india_instruments.py \
   --nse ~/aegis-data/instruments/nse_EQUITY_L_20261211.csv \
-  --bse ~/aegis-data/instruments/bse_bhavcopy_20261210.csv \
+  --nse ~/aegis-data/instruments/nse_SME_EQUITY_L_20261211.csv \
+  --bse ~/aegis-data/instruments/bse_EQ_SCRIP_20261211.csv \
   --output ~/aegis-data/instruments/india.json \
   --sample data/instruments/india.sample.json
 python -m aegis.entities.seed ~/aegis-data/instruments/india.json --dry-run
@@ -113,7 +123,28 @@ The full file (about 1.3 MB) lives outside git in `~/aegis-data/instruments/`, b
 exchange files it was built from; `data/instruments/india.json` is ignored. The committed
 `india.sample.json` holds the hand-aliased companies and 20 others for review.
 
-Built on 11 Dec 2026 from NSE's list of that day and BSE's bhavcopy of 10 Dec: 4,501
+**N1b, 11 Dec 2026: from the full equity masters** (NSE main board and SME lists and BSE's
+scrip master, all of 11 Dec): 6,014 entities (3,232 on NSE, 6,003 on BSE, 3,221 on both),
+15,249 mappings, 7,678 aliases, no ISIN listed twice by one exchange, 579 BSE rows that are
+not equity shares and 96 BSE names cut short left out; 639 BSE names had their cut
+"Limited"/"Ltd" put back.
+
+The seed now finds an existing entity by its ISIN before its name: a renamed company keeps
+its entity (BSE's master calls scrip 531628 "WEAGRO LIMITED", its bhavcopy of 10 Dec
+"TEJASSVI AAHARAM LIMITED"; matching by name alone started a second, empty entity whose
+listings all conflicted). Under a different name the seed's name is added as an alias.
+Dry run against the N1 database: 1,515 entities created, 4,499 existing, 3,793 mappings
+created, **no listing conflicts**, shared keys `alchemist` (two companies) and `pfizer`.
+One ISIN changed since N1 (JOJO, a new face value): the new one is added, the old stays.
+The local database was seeded; production seeding is the owner's call.
+
+Local reanalysis of the 259 N1 documents, filings linked to their company before → after:
+BSE 22 → 28 of 50, NSE 61 → 69 of 71. Every filing still unlinked is from an issuer with
+no listed shares (Arka Fincap, DMI Finance, IFL Finance, Navi Finserv: debt only) or a
+commercial paper (`GIL-…-CP`). Headlines at relevance 75+: Business Standard 13 → 14,
+BusinessLine 14 → 15 (SpiceJet, listed on BSE only and suspended), Economic Times 10.
+
+N1, 11 Dec 2026, from NSE's list of that day and BSE's bhavcopy of 10 Dec (superseded): 4,501
 entities (2,648 on NSE, 4,312 on BSE, 2,459 on both), 11,461 mappings, 5,700 aliases,
 no ISIN listed twice by one exchange, 424 BSE rows that are not equity shares and 93 BSE
 names cut short left out. Three company names cover two ISINs each (Future Enterprises,

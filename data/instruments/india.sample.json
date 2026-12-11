@@ -156,12 +156,17 @@
   {
     "name": "3P Land Holdings Limited",
     "aliases": [
+      "3P LAND HOLDINGS LTD.",
       "3P Land Holdings"
     ],
     "listings": [
       {
         "identifier": "3PLAND",
         "venue": "XNSE"
+      },
+      {
+        "identifier": "516092",
+        "venue": "XBOM"
       },
       {
         "scheme": "isin",
@@ -294,6 +299,46 @@
     ]
   },
   {
+    "name": "A G Universal Limited",
+    "aliases": [
+      "A G Universal"
+    ],
+    "listings": [
+      {
+        "identifier": "AGUL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "210301",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0O6N01012"
+      }
+    ]
+  },
+  {
+    "name": "A J Packaging Limited",
+    "aliases": [
+      "A J Packaging"
+    ],
+    "listings": [
+      {
+        "identifier": "AJPACK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "216861",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0HTK01014"
+      }
+    ]
+  },
+  {
     "name": "A-One Steels India Limited",
     "aliases": [
       "A-One Steels India"
@@ -330,46 +375,6 @@
       {
         "scheme": "isin",
         "identifier": "INE619I01012"
-      }
-    ]
-  },
-  {
-    "name": "AAA Technologies Limited",
-    "aliases": [
-      "AAA Technologies"
-    ],
-    "listings": [
-      {
-        "identifier": "AAATECH",
-        "venue": "XNSE"
-      },
-      {
-        "identifier": "543671",
-        "venue": "XBOM"
-      },
-      {
-        "scheme": "isin",
-        "identifier": "INE0D0U01013"
-      }
-    ]
-  },
-  {
-    "name": "Aadhar Housing Finance Limited",
-    "aliases": [
-      "Aadhar Housing Finance"
-    ],
-    "listings": [
-      {
-        "identifier": "AADHARHFC",
-        "venue": "XNSE"
-      },
-      {
-        "identifier": "544176",
-        "venue": "XBOM"
-      },
-      {
-        "scheme": "isin",
-        "identifier": "INE883F01010"
       }
     ]
   },
@@ -502,7 +507,6 @@
     "name": "Bharat Petroleum",
     "aliases": [
       "Bharat Petroleum Corporation Limited",
-      "BHARAT PETROLEUM CORPORATION L",
       "Bharat Petroleum Corporation",
       "BPCL"
     ],
@@ -657,7 +661,6 @@
   {
     "name": "FSN E-Commerce Ventures Limited",
     "aliases": [
-      "FSN E-Commerce Ventures Limite",
       "FSN E-Commerce Ventures",
       "Nykaa"
     ],

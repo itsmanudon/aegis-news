@@ -2,15 +2,19 @@
 
     python scripts/india_instruments.py \\
         --nse ~/aegis-data/instruments/nse_EQUITY_L_20261211.csv \\
-        --bse ~/aegis-data/instruments/bse_bhavcopy_20261210.csv \\
+        --nse ~/aegis-data/instruments/nse_SME_EQUITY_L_20261211.csv \\
+        --bse ~/aegis-data/instruments/bse_EQ_SCRIP_20261211.csv \\
         --output ~/aegis-data/instruments/india.json \\
         --sample data/instruments/india.sample.json
 
 Inputs, all public exchange files (never Kite data):
 
-- NSE's equity list, EQUITY_L.csv (symbol, company name, ISIN).
-- A BSE equity bhavcopy in the UDiFF format (scrip code, ISIN, ticker, name). It lists the
-  scrips that traded that day, so a company with no BSE trade that day has no BSE code.
+- NSE's equity lists: EQUITY_L.csv (main board) and SME_EQUITY_L.csv (Emerge), symbol,
+  company name, ISIN. `--nse` may be given more than once.
+- BSE's equity scrip master, BSE_EQ_SCRIP_<DDMMYYYY>.csv from the scrip.zip BSE publishes
+  for members: every listed scrip, traded that day or not, with scrip code, ISIN and name.
+  A UDiFF equity bhavcopy is still accepted, but it lists only the scrips that traded that
+  day. `--bse` may be given more than once.
 - `data/instruments/india_aliases.json`: hand-kept aliases keyed by NSE symbol.
 - `data/instruments/stockviz.json`: where an entity there already lists the NSE symbol,
   its name is kept, so seeding adds the ISIN and BSE code to that entity instead of
@@ -35,6 +39,25 @@ from aegis.intelligence.resolution import normalized_name
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGAL = re.compile(r"[\s,.]*\b(limited|ltd)\b\.?\s*$", re.I)
+# BSE's files cut scrip names at 30 characters. A cut that falls inside the closing
+# "Limited" or "Ltd" leaves "... Limite", "... L" or "... Lt", which no headline spells.
+BSE_NAME_CAP = 30
+CUT_LEGAL = re.compile(r"\s(L|Li|Lim|Limi|Limit|Limite|Lt)\.?$", re.I)
+
+
+def bse_name(name: str) -> str:
+    """A BSE scrip name with a legal form the 30-character cut broke put back whole.
+
+    Only names at the cap are touched: a shorter name ending in "L" was written that way.
+    Other cut words ("... Finance & Commo") cannot be restored safely and are left as is.
+    """
+    name = " ".join(name.split())
+    match = CUT_LEGAL.search(name)
+    if len(name) < BSE_NAME_CAP - 1 or not match:
+        return name
+    fragment = match.group(1)
+    word = "Ltd" if fragment.lower() == "lt" else "Limited"
+    return name[: match.start(1)] + (word.upper() if fragment.isupper() else word)
 
 
 def plain(name: str) -> str:
@@ -51,20 +74,36 @@ def read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def nse_rows(path: Path) -> list[dict[str, str]]:
-    rows = read_csv(path)
+    # EQUITY_L.csv spells its headers with spaces, SME_EQUITY_L.csv with underscores.
+    rows = [{k.replace("_", " "): v for k, v in r.items()} for r in read_csv(path)]
     if not rows or not {"SYMBOL", "NAME OF COMPANY", "ISIN NUMBER"} <= rows[0].keys():
-        raise ValueError("not NSE's EQUITY_L.csv")
+        raise ValueError("not NSE's EQUITY_L.csv or SME_EQUITY_L.csv")
     return rows
 
 
 def bse_rows(path: Path) -> list[dict[str, str]]:
     rows = read_csv(path)
-    if not rows or not {"FinInstrmId", "ISIN", "FinInstrmNm", "FinInstrmTp"} <= rows[0].keys():
-        raise ValueError("not a BSE UDiFF bhavcopy")
-    # Company shares only: STK rows whose ISIN is an Indian company's (INE...) equity
-    # share (security code "01", ISIN characters 8-9). STK also carries debentures and
-    # other paper ("07", ...); funds and ETFs (INF...) are not companies. A BSE row whose
-    # ISIN NSE lists is always kept (build() joins it).
+    if not rows or not {"FinInstrmId", "ISIN", "FinInstrmNm"} <= rows[0].keys():
+        raise ValueError("not BSE's equity scrip master or a UDiFF bhavcopy")
+    # Company shares only: rows whose ISIN is an Indian company's (INE...); build() keeps
+    # only equity shares (security code "01") unless NSE lists the ISIN. Debentures and
+    # other paper ("07", ...), funds and ETFs (INF...) and partly paid lines (IN9...) are
+    # not companies.
+    for row in rows:
+        row["FinInstrmNm"] = bse_name(row["FinInstrmNm"])
+    if "SctyTpFlg" in rows[0]:
+        # The scrip master: equity scrips (EQ; MF, DB and GS are funds and debt), active
+        # or suspended. Its 1xxxxx codes with a "#" ticker repeat a main-board scrip
+        # under a second settlement and are not the company's scrip code.
+        return [
+            r
+            for r in rows
+            if r["SctyTpFlg"].strip() == "EQ"
+            and not r["TckrSymb"].endswith("#")
+            and r["ISIN"].startswith("INE")
+        ]
+    if "FinInstrmTp" not in rows[0]:
+        raise ValueError("not BSE's equity scrip master or a UDiFF bhavcopy")
     return [r for r in rows if r["FinInstrmTp"] == "STK" and r["ISIN"].startswith("INE")]
 
 
@@ -185,8 +224,17 @@ def sample(seeds: list[dict[str, Any]], aliases: dict[str, list[str]]) -> list[d
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--nse", type=Path, required=True, help="NSE EQUITY_L.csv")
-    parser.add_argument("--bse", type=Path, required=True, help="BSE UDiFF equity bhavcopy")
+    parser.add_argument(
+        "--nse",
+        type=Path,
+        action="append",
+        required=True,
+        help="NSE EQUITY_L.csv or SME_EQUITY_L.csv (repeatable)",
+    )
+    parser.add_argument(
+        "--bse", type=Path, action="append", required=True,
+        help="BSE equity scrip master or UDiFF bhavcopy (repeatable)",
+    )  # fmt: skip
     parser.add_argument(
         "--aliases", type=Path, default=ROOT / "data" / "instruments" / "india_aliases.json"
     )
@@ -203,7 +251,10 @@ def main(argv: list[str] | None = None) -> int:
             if not k.startswith("_")
         }
         seeds, report = build(
-            nse_rows(args.nse), bse_rows(args.bse), aliases, existing_names(args.existing)
+            [r for path in args.nse for r in nse_rows(path)],
+            [r for path in args.bse for r in bse_rows(path)],
+            aliases,
+            existing_names(args.existing),
         )
     except (OSError, ValueError, KeyError) as exc:
         print(f"inputs rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
