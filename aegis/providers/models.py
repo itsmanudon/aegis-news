@@ -87,6 +87,8 @@ class Filing(BaseModel):
     symbol: str | None = Field(default=None, max_length=64)
     # BSE's own scrip code: six digits for equities, seven for mutual fund schemes.
     scrip_code: str | None = Field(default=None, pattern=r"^[0-9]{6,7}$")
+    # The exchange's own timestamp text, as the feed wrote it (IST, no zone).
+    exchange_time: str | None = Field(default=None, max_length=64)
 
 
 class ExternalNewsRecord(BaseModel):

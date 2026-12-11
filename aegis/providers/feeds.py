@@ -67,6 +67,10 @@ class FeedSpec(BaseModel):
     # Case-insensitive substrings: an item whose headline or exchange category contains
     # one is not kept (mutual fund NAV notices, for example). Counted as excluded.
     exclude: tuple[str, ...] = ()
+    # False when the feed's item times cannot be read reliably (NSE corporate actions
+    # look like a 12-hour clock without AM/PM): published_at stays unknown and the
+    # exchange's own text is kept in the filing's exchange_time.
+    trust_times: bool = True
     note: str = ""
 
     @field_validator("url", "publisher_url")
@@ -387,6 +391,8 @@ def nse_record(feed: FeedSpec, item: Item) -> ExternalNewsRecord:
     published = feed_time(item.published)
     if published is None:
         raise ValueError("filing without the exchange's time")
+    if not feed.trust_times:
+        published = None
     return ExternalNewsRecord(
         provider="nse_filings",
         provider_item_id="XNSE:"
@@ -405,6 +411,7 @@ def nse_record(feed: FeedSpec, item: Item) -> ExternalNewsRecord:
             category=category[:256],
             company=company,
             symbol=symbol.group(1) if symbol else None,
+            exchange_time=item.published.strip()[:64] or None,
         ),
     )
 
@@ -423,6 +430,8 @@ def bse_record(feed: FeedSpec, item: Item) -> ExternalNewsRecord:
     published = feed_time(item.published)
     if published is None:
         raise ValueError("filing without the exchange's time")
+    if not feed.trust_times:
+        published = None
     return ExternalNewsRecord(
         provider="bse_filings",
         # One BSE attachment can serve many scrips (a fund house's NAV file), so the
@@ -447,6 +456,7 @@ def bse_record(feed: FeedSpec, item: Item) -> ExternalNewsRecord:
             category=feed.label,
             company=company,
             scrip_code=code if code and re.fullmatch(r"[0-9]{6,7}", code) else None,
+            exchange_time=item.published.strip()[:64] or None,
         ),
     )
 
@@ -462,7 +472,7 @@ def headline_record(feed: FeedSpec, item: Item) -> ExternalNewsRecord:
         description=clean(item.description, SUMMARY_CHARS) or None,
         body=None,
         language="en",
-        published_at=feed_time(item.published),
+        published_at=feed_time(item.published) if feed.trust_times else None,
         provider_category=(feed.label, *item.categories)[:8],
     )
 

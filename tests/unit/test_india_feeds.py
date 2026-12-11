@@ -442,3 +442,14 @@ def test_feed_providers_are_not_on_the_manual_route():
     from aegis.providers.models import FEED_PROVIDERS, NAMES
 
     assert not set(FEED_PROVIDERS) & set(NAMES)
+
+
+async def test_untrusted_feed_times_stay_unknown_but_raw_text_is_kept():
+    adapter, client = provider("nse_filings", Server())
+    async with client:
+        batch = await adapter.fetch("ignored", 1)
+    actions = [r for r in batch.records if r.filing and r.filing.feed == "nse-corporate-actions"]
+    assert actions and all(r.published_at is None for r in actions)
+    assert all(r.filing and r.filing.exchange_time == "11-Dec-2026 12:12:12" for r in actions)
+    others = [r for r in batch.records if r.filing and r.filing.feed != "nse-corporate-actions"]
+    assert all(r.published_at is not None for r in others)

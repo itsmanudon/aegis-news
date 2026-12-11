@@ -76,6 +76,58 @@ caps. The US ones carry only the `provider_id` listing for now: their venues wer
 checked against a reference, so no exchange symbol is claimed. Common short names are
 aliases ("Airtel", "SBI", "L&T", "Goldman Sachs", "3M").
 
+## The Indian company list (N1)
+
+`scripts/india_instruments.py` builds a seed file of every company listed on NSE or BSE,
+from exchange files only (never Kite data):
+
+- NSE's equity list `EQUITY_L.csv` (symbol, name, ISIN), from
+  `nsearchives.nseindia.com/content/equities/EQUITY_L.csv`.
+- A BSE equity bhavcopy in the UDiFF format (scrip code, ISIN, name), from
+  `www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_<YYYYMMDD>_F_0000.CSV`.
+  It lists the scrips that traded that day, so a company with no BSE trade that day gets
+  no BSE code. Only company equity shares are kept (ISIN `INE…` with security code `01`
+  in characters 8-9); debentures and funds in the same file are left out.
+- [`data/instruments/india_aliases.json`](../data/instruments/india_aliases.json): hand-kept
+  aliases keyed by NSE symbol ("RIL", "SBI", "HDFC Bank", "L&T"). Leave out names that
+  fit several companies ("HDFC", "Tata", "Adani", "Bajaj").
+- [`data/instruments/stockviz.json`](../data/instruments/stockviz.json): where an entity
+  there already lists the NSE symbol, its name is kept, so seeding adds the ISIN and BSE
+  code to that entity instead of creating a second one with a clashing listing.
+
+Each company is one entity, joined on ISIN, with its XNSE symbol, XBOM scrip code and
+ISIN. Aliases are each exchange's name and the name without "Limited"/"Ltd". A BSE name
+that is only a cut-off prefix of the NSE name (BSE truncates long names) is not used: it
+would be a wrong alias for another company. The same inputs always give the same file.
+
+```sh
+python scripts/india_instruments.py \
+  --nse ~/aegis-data/instruments/nse_EQUITY_L_20261211.csv \
+  --bse ~/aegis-data/instruments/bse_bhavcopy_20261210.csv \
+  --output ~/aegis-data/instruments/india.json \
+  --sample data/instruments/india.sample.json
+python -m aegis.entities.seed ~/aegis-data/instruments/india.json --dry-run
+```
+
+The full file (about 1.3 MB) lives outside git in `~/aegis-data/instruments/`, beside the
+exchange files it was built from; `data/instruments/india.json` is ignored. The committed
+`india.sample.json` holds the hand-aliased companies and 20 others for review.
+
+Built on 11 Dec 2026 from NSE's list of that day and BSE's bhavcopy of 10 Dec: 4,501
+entities (2,648 on NSE, 4,312 on BSE, 2,459 on both), 11,461 mappings, 5,700 aliases,
+no ISIN listed twice by one exchange, 424 BSE rows that are not equity shares and 93 BSE
+names cut short left out. Three company names cover two ISINs each (Future Enterprises,
+GACM Technologies, Jain Irrigation: a second share line, DVR or a reissued ISIN); the seed
+gives each one entity with both listings.
+
+Dry run against a local database already holding `stockviz.json`: 4,444 entities
+created, 57 existing (the 54 StockViz Indian companies, reused by name, and the 3 above),
+11,407 mappings created, 54 existing, **no listing conflicts**, 61 listings not in the file
+(the 54 StockViz `provider_id` listings and the 7 of the merged names: the seed only adds,
+so they stay), and one shared key, `pfizer` (Pfizer Inc. and Pfizer Limited), which the
+resolver leaves unresolved as it should. The local database was then seeded; production
+seeding is the owner's call.
+
 ## How the offline profile finds mentions
 
 The offline profile's extractor is `name-spans` (`runtime.name_spans`, 16 Nov 2026). It

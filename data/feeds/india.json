@@ -41,7 +41,8 @@
       "label": "NSE Corporate Actions",
       "publisher": "National Stock Exchange of India",
       "publisher_url": "https://www.nseindia.com",
-      "note": "Items link to NSE's corporate actions listing page; identity is a hash of the item."
+      "trust_times": false,
+      "note": "Items link to NSE's corporate actions listing page; identity is a hash of the item. Item times look like a 12-hour clock without AM/PM: the probe at 14:57 IST showed 12:12:12 and the live run at 15:20 IST showed 03:12:12 for the same two items. published_at is left unknown; the raw text is kept in the filing's exchange_time."
     },
     {
       "id": "nse-insider-trading",
@@ -83,7 +84,8 @@
       "label": "Moneycontrol Market Reports",
       "publisher": "Moneycontrol",
       "publisher_url": "https://www.moneycontrol.com",
-      "note": "robots.txt allows /rss/ for all agents (it blocks only named AI crawlers). Terms page not read."
+      "enabled": false,
+      "note": "robots.txt allows /rss/ for all agents (it blocks only named AI crawlers). Terms page not read. Off: the live run of 11 Dec 2026 found the feed stale (4 items, the newest from 23 Apr 2024). Find a current Moneycontrol feed before enabling."
     },
     {
       "id": "business-standard-markets",
