@@ -12,6 +12,8 @@ from prometheus_client import CollectorRegistry, Counter
 
 from aegis.providers.adapters import ADAPTERS, MAX_PAGES
 from aegis.providers.models import (
+    KEYLESS,
+    FeedOutcome,
     FetchBatch,
     FetchOptions,
     ProviderName,
@@ -106,7 +108,7 @@ class ProviderRunner:
     def key(self, provider: str) -> str:
         return (
             ""
-            if provider == "gdelt"
+            if provider in KEYLESS
             else getattr(self.settings, provider + "_api_key").get_secret_value()
         )
 
@@ -147,7 +149,7 @@ class ProviderRunner:
             async with make_http_client() as client:
                 http = ProviderHttp(client)
                 for name in names:
-                    if name != "gdelt" and not self.key(name):
+                    if name not in KEYLESS and not self.key(name):
                         outcomes.append(ProviderOutcome(provider=name, status="disabled"))
                         continue
                     if await asyncio.to_thread(self.over_budget, name):
@@ -161,15 +163,17 @@ class ProviderRunner:
                     fetched = submitted = duplicates = skipped = images = videos = requests = 0
                     request_start = http.requests
                     workflows: list[str] = []
+                    feeds: tuple[FeedOutcome, ...] = ()
                     try:
                         adapter = (
                             adapters[name] if adapters else ADAPTERS[name](http, self.key(name))
                         )
                         batch = await adapter.fetch(options.query, options.limit, options.country)
-                        fetched, skipped, requests = (
+                        fetched, skipped, requests, feeds = (
                             len(batch.records) + len(batch.videos),
                             batch.skipped,
                             batch.requests,
+                            batch.feeds,
                         )
                         self.metric("items_received", name, fetched)
                         if batch.videos:
@@ -233,9 +237,13 @@ class ProviderRunner:
                                 )
                             except ValueError:
                                 skipped += 1
+                        # A feed collector refused part-way keeps what it read, and the
+                        # refusal still stops the provider for the day.
                         outcome = ProviderOutcome(
                             provider=name,
-                            status="submitted",
+                            status="failed" if batch.error else "submitted",
+                            error=batch.error,
+                            feeds=feeds,
                             fetched=fetched,
                             submitted=submitted,
                             duplicates=duplicates,
@@ -266,6 +274,7 @@ class ProviderRunner:
                             videos=videos,
                             requests=requests,
                             workflow_ids=tuple(workflows),
+                            feeds=feeds,
                         )
                     await asyncio.to_thread(
                         self.store.record_usage,

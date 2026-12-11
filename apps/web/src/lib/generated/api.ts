@@ -840,7 +840,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube";
+            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube" | "nse_filings" | "bse_filings" | "rss";
             /** Provider Item Id */
             provider_item_id?: string | null;
             /** Publisher Name */
@@ -1362,6 +1362,38 @@ export interface components {
              */
             signed_at: string;
         };
+        /**
+         * FeedOutcome
+         * @description One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.
+         */
+        FeedOutcome: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Excluded
+             * @default 0
+             */
+            excluded: number;
+            /** Feed */
+            feed: string;
+            /**
+             * Items
+             * @default 0
+             */
+            items: number;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /** Status */
+            status?: number | null;
+        };
         /** FeedResponse */
         FeedResponse: {
             /**
@@ -1692,6 +1724,11 @@ export interface components {
             /** Error */
             error?: string | null;
             /**
+             * Feeds
+             * @default []
+             */
+            feeds: components["schemas"]["FeedOutcome"][];
+            /**
              * Fetched
              * @default 0
              */
@@ -1705,7 +1742,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube";
+            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube" | "nse_filings" | "bse_filings" | "rss";
             /**
              * Requests
              * @default 0

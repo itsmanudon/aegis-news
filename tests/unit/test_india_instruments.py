@@ -1,0 +1,93 @@
+"""The Indian company seed generator (N1), on tiny exchange-file fixtures."""
+# ruff: noqa: E501 -- exchange CSV rows are kept whole.
+
+import json
+
+from aegis.entities.registry import InstrumentSeed
+from scripts.india_instruments import main, plain
+
+NSE = """SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE
+RELIANCE,Reliance Industries Limited,EQ,29-NOV-1995,10,1,INE002A01018,10
+ADANIENT,Adani Enterprises Limited,EQ,04-JUN-2001,1,1,INE423A01024,1
+NSEONLY,Nse Only Ltd.,BE,01-JAN-2020,10,1,INE999Z01011,10
+"""
+BSE_HEAD = (
+    "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,"
+    "FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric\n"
+)
+BSE = BSE_HEAD + "\n".join(
+    [
+        "2026-12-10,2026-12-10,CM,BSE,STK,500325,INE002A01018,RELIANCE,A,,,,,RELIANCE INDUSTRIES LTD.,1",
+        "2026-12-10,2026-12-10,CM,BSE,STK,512599,INE423A01024,ADANIENT,A,,,,,ADANI ENTERPRISES LTD.,1",
+        "2026-12-10,2026-12-10,CM,BSE,STK,543210,INE888Y01012,BSEONLY,X,,,,,BSE ONLY INDUSTRIES LTD,1",
+        "2026-12-10,2026-12-10,CM,BSE,STK,975000,INE06WU07064,LIFL,F,,,,,LIFL 10.50 02.09.29 PVT,1",
+        "2026-12-10,2026-12-10,CM,BSE,STK,590001,INF204K01XZ7,ETF,E,,,,,SOME ETF,1",
+    ]
+)
+
+
+def test_plain_drops_legal_form():
+    assert plain("Nse Only Ltd.") == "Nse Only"
+    assert plain("Reliance Industries Limited") == "Reliance Industries"
+    assert plain("Limited Brands Inc") == "Limited Brands Inc"
+
+
+def test_generator_joins_on_isin_keeps_existing_names_and_is_reproducible(tmp_path, capsys):
+    (tmp_path / "nse.csv").write_text(NSE)
+    (tmp_path / "bse.csv").write_text(BSE)
+    (tmp_path / "aliases.json").write_text(json.dumps({"_comment": "x", "RELIANCE": ["RIL"]}))
+    (tmp_path / "existing.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "Adani Enterprises",
+                    "listings": [{"identifier": "ADANIENT", "venue": "XNSE"}],
+                }
+            ]
+        )
+    )
+    args = [
+        "--nse", str(tmp_path / "nse.csv"),
+        "--bse", str(tmp_path / "bse.csv"),
+        "--aliases", str(tmp_path / "aliases.json"),
+        "--existing", str(tmp_path / "existing.json"),
+        "--output", str(tmp_path / "out.json"),
+    ]  # fmt: skip
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    first = (tmp_path / "out.json").read_text()
+    assert main(args) == 0
+    assert (tmp_path / "out.json").read_text() == first
+    seeds = {s["name"]: s for s in json.loads(first)}
+    for seed in seeds.values():
+        InstrumentSeed.model_validate(seed)
+    assert set(seeds) == {
+        "Adani Enterprises",
+        "BSE ONLY INDUSTRIES LTD",
+        "Nse Only Ltd.",
+        "Reliance Industries Limited",
+    }
+    reliance = seeds["Reliance Industries Limited"]
+    assert reliance["listings"] == [
+        {"identifier": "RELIANCE", "venue": "XNSE"},
+        {"identifier": "500325", "venue": "XBOM"},
+        {"scheme": "isin", "identifier": "INE002A01018"},
+    ]
+    assert reliance["aliases"] == ["RELIANCE INDUSTRIES LTD.", "Reliance Industries", "RIL"]
+    adani = seeds["Adani Enterprises"]
+    assert "Adani Enterprises Limited" in adani["aliases"]
+    assert {"identifier": "512599", "venue": "XBOM"} in adani["listings"]
+    assert report["entities"] == 4 and report["on_both"] == 2
+    assert report["bse_rows_not_equity_shares"] == 1  # the debenture; the ETF is not STK-INE
+    assert report["isin_conflicts"] == [] and report["kept_existing_names"] == 1
+
+
+def test_generator_rejects_the_wrong_file(tmp_path):
+    (tmp_path / "bse.csv").write_text(BSE)
+    assert (
+        main(
+            ["--nse", str(tmp_path / "bse.csv"), "--bse", str(tmp_path / "bse.csv"),
+             "--output", str(tmp_path / "out.json")]
+        )
+        == 2
+    )  # fmt: skip

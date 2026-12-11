@@ -12,8 +12,18 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from aegis.normalization.article import Article
 
-ProviderName = Literal["newsdata", "gnews", "newsapi", "gdelt", "youtube"]
-NAMES: tuple[ProviderName, ...] = ("newsdata", "gnews", "newsapi", "gdelt", "youtube")
+# Providers the manual API route and fetch-all reach: documented search APIs.
+KeyedProviderName = Literal["newsdata", "gnews", "newsapi", "gdelt", "youtube"]
+NAMES: tuple[KeyedProviderName, ...] = ("newsdata", "gnews", "newsapi", "gdelt", "youtube")
+# Feed collectors (Indian sources, board task N1): exchange filings and publisher RSS.
+# Driven by a feed file, keyless, and run only by the daily job.
+FeedProviderName = Literal["nse_filings", "bse_filings", "rss"]
+FEED_PROVIDERS: tuple[FeedProviderName, ...] = ("nse_filings", "bse_filings", "rss")
+ProviderName = Literal[
+    "newsdata", "gnews", "newsapi", "gdelt", "youtube", "nse_filings", "bse_filings", "rss"
+]
+# Providers that need no API key.
+KEYLESS: frozenset[str] = frozenset({"gdelt", *FEED_PROVIDERS})
 
 
 def safe_url(value: object, *, https_only: bool = True) -> str | None:
@@ -64,6 +74,21 @@ def hash_value(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+class Filing(BaseModel):
+    """What an exchange says about one filing. Acquisition metadata, not an AI label."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    venue: Literal["XNSE", "XBOM"]
+    feed: str = Field(min_length=1, max_length=64)
+    category: str = Field(min_length=1, max_length=256)
+    company: str = Field(min_length=1, max_length=512)
+    # NSE symbol, taken from the attachment's file name when it has one
+    # ("TITAN_10122026235956_..."): best-effort and unverified; N2 links by company name.
+    symbol: str | None = Field(default=None, max_length=64)
+    # BSE's own scrip code: six digits for equities, seven for mutual fund schemes.
+    scrip_code: str | None = Field(default=None, pattern=r"^[0-9]{6,7}$")
+
+
 class ExternalNewsRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     provider: ProviderName
@@ -81,6 +106,7 @@ class ExternalNewsRecord(BaseModel):
     video_url: str | None = None
     provider_category: tuple[str, ...] = ()
     discovered_at: AwareDatetime | None = None
+    filing: Filing | None = None
 
     @field_validator("article_url", "publisher_url", "image_url", "video_url")
     @classmethod
@@ -99,6 +125,11 @@ class ExternalNewsRecord(BaseModel):
         values = []
         if self.provider_item_id:
             values.append("item:" + self.provider + ":" + hash_value(self.provider_item_id))
+        if self.filing and self.provider_item_id:
+            # A filing's identity is the exchange's own. Its link can be a shared listing
+            # page and its headline repeats ("X Limited: General Updates"), so neither
+            # may merge two filings.
+            return values
         if self.article_url:
             values.append("url:" + hash_value(canonical_url(self.article_url)))
         headline = " ".join(
@@ -132,11 +163,27 @@ class YouTubeReference(BaseModel):
     expires_at: AwareDatetime
 
 
+class FeedOutcome(BaseModel):
+    """One feed's poll in a run: HTTP status (304 means unchanged), items read and kept."""
+
+    feed: str
+    status: int | None = None
+    items: int = 0
+    kept: int = 0
+    skipped: int = 0
+    excluded: int = 0
+    error: str | None = None
+
+
 class FetchBatch(BaseModel):
     records: tuple[ExternalNewsRecord, ...] = ()
     videos: tuple[YouTubeReference, ...] = ()
     skipped: int = 0
     requests: int = 0
+    # Feed collectors: per-feed results, and a refusal (403/429) that stopped the run
+    # after the records above were read.
+    feeds: tuple[FeedOutcome, ...] = ()
+    error: str | None = None
 
 
 class FetchOptions(BaseModel):
@@ -148,7 +195,7 @@ class FetchOptions(BaseModel):
 
 
 class ProviderStatus(BaseModel):
-    provider: ProviderName
+    provider: KeyedProviderName
     enabled: bool
     mode: str = "manual local development"
 
@@ -165,6 +212,7 @@ class ProviderOutcome(BaseModel):
     requests: int = 0
     error: str | None = None
     workflow_ids: tuple[str, ...] = ()
+    feeds: tuple[FeedOutcome, ...] = ()
 
 
 class ProviderRun(BaseModel):

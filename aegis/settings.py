@@ -78,6 +78,17 @@ class Settings(BaseSettings):
     # name (jobs/company_queries.py), job_limit articles each. 0 turns them off.
     job_company_file: Path | None = None
     job_company_requests: int = 0
+    # Indian sources (board task N1): exchange filings and publisher RSS headlines, read
+    # from the feeds in job_india_feed_file. Off by default; when on, the daily job polls
+    # each enabled feed once and keeps at most job_india_limit items per feed.
+    job_india_enabled: bool = False
+    job_india_providers: list[Literal["nse_filings", "bse_filings", "rss"]] = [
+        "nse_filings",
+        "bse_filings",
+        "rss",
+    ]
+    job_india_feed_file: Path = Path("data/feeds/india.json")
+    job_india_limit: int = 50
     # The Temporal CLI the job starts as a throwaway development server.
     temporal_cli_path: str = "temporal"
 
@@ -95,6 +106,8 @@ class Settings(BaseSettings):
             or not 0 <= self.job_company_requests <= 50
             or (self.job_company_requests > 0 and self.job_company_file is None)
             or self.job_timeout_seconds < 60
+            or not 1 <= self.job_india_limit <= 1000
+            or (self.job_india_enabled and not self.job_india_providers)
         ):
             raise ValueError("Invalid security policy")
         if self.security_enabled and (not self.oidc_issuer or not self.oidc_audience):

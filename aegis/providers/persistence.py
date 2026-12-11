@@ -77,6 +77,17 @@ class ProviderUsageRow(Base):
     exhausted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class FeedStateRow(Base):
+    """HTTP validators of one feed URL, so the next poll can be conditional."""
+
+    __tablename__ = "feed_state"
+    feed_url: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    etag: Mapped[str | None] = mapped_column(String(512))
+    last_modified: Mapped[str | None] = mapped_column(String(128))
+    last_status: Mapped[int] = mapped_column(Integer)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 def utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
@@ -180,6 +191,8 @@ class ProviderStore:
                 metadata["discovered_at"] = (
                     record.discovered_at.isoformat() if record.discovered_at else None
                 )
+                if record.filing:
+                    metadata["filing"] = record.filing.model_dump(mode="json")
                 session.add(
                     ProviderEvidenceRow(
                         evidence_key=evidence_key,
@@ -240,6 +253,25 @@ class ProviderStore:
             row.requests += requests
             if exhausted and row.exhausted_at is None:
                 row.exhausted_at = datetime.now(UTC)
+
+    def feed_validators(self, url: str) -> tuple[str | None, str | None]:
+        """The ETag and Last-Modified the feed sent last time, if any."""
+        with self.sessions() as session:
+            row = session.get(FeedStateRow, url)
+            return (row.etag, row.last_modified) if row else (None, None)
+
+    def feed_checked(
+        self, url: str, status: int, etag: str | None, last_modified: str | None
+    ) -> None:
+        with self.sessions.begin() as session:
+            row = session.get(FeedStateRow, url, with_for_update=True)
+            if row is None:
+                row = FeedStateRow(feed_url=url, last_status=status, checked_at=datetime.now(UTC))
+                session.add(row)
+            row.last_status, row.checked_at = status, datetime.now(UTC)
+            if status == 200:
+                # A 304 keeps the validators that produced it.
+                row.etag, row.last_modified = etag, last_modified
 
     def get_run(self, run_id: str) -> ProviderRun | None:
         with self.sessions() as session:

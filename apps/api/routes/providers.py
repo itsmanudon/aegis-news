@@ -14,6 +14,7 @@ from aegis.providers.models import (
     NAMES,
     ArticleEvidence,
     FetchOptions,
+    KeyedProviderName,
     ProviderArticleView,
     ProviderName,
     ProviderRun,
@@ -121,7 +122,7 @@ async def fetch_all(body: FetchOptions, request: Request) -> SingleResponse[Prov
     dependencies=Write,
 )
 async def fetch(
-    provider: ProviderName, body: FetchOptions, request: Request
+    provider: KeyedProviderName, body: FetchOptions, request: Request
 ) -> SingleResponse[ProviderRun]:
     return await begin([provider], body, request)
 

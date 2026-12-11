@@ -12,6 +12,7 @@ Nothing survives the Temporal server: Postgres and the object store hold all sta
 an article an interrupted run left unfinished is submitted again on the next run.
 """
 
+import argparse
 import asyncio
 import json
 import logging
@@ -23,6 +24,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -41,6 +43,7 @@ from aegis.jobs.company_queries import company_queries, load_seeds, todays_queri
 from aegis.normalization.article import parse_article
 from aegis.observability.logging import configure_logging
 from aegis.persistence.database import make_engine, session_factory
+from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds, make_feed_client
 from aegis.providers.models import FetchOptions, ProviderName, ProviderRun
 from aegis.providers.persistence import ProviderStore
 from aegis.providers.service import Acquisition, ProviderRunner
@@ -61,6 +64,9 @@ class JobReport(BaseModel):
     company_queries: tuple[str, ...] = ()
     company_runs: tuple[ProviderRun, ...] = ()
     company_error: str | None = None
+    # Indian feeds (N1): None when job_india_enabled is off.
+    india_run: ProviderRun | None = None
+    india_error: str | None = None
     completed: int = 0
     already_done: int = 0
     failed: tuple[str, ...] = ()
@@ -69,10 +75,15 @@ class JobReport(BaseModel):
     def ok(self) -> bool:
         providers_ok = all(
             outcome.status == "submitted" or outcome.error in EXPECTED_SKIPS
-            for run in (self.run, *self.company_runs)
+            for run in (self.run, *self.company_runs, *filter(None, [self.india_run]))
             for outcome in run.outcomes
         )
-        return providers_ok and not self.failed and self.company_error is None
+        return (
+            providers_ok
+            and not self.failed
+            and self.company_error is None
+            and self.india_error is None
+        )
 
 
 class DirectGateway:
@@ -186,7 +197,40 @@ def planned_company_queries(settings: Settings, day: date) -> tuple[list[str], s
     return todays_queries(company_queries(seeds), settings.job_company_requests, day), None
 
 
-async def run(settings: Settings, adapters: Mapping[str, Acquisition] | None = None) -> JobReport:
+async def india_feeds(
+    settings: Settings,
+    runner: ProviderRunner,
+    store: ProviderStore,
+    gateway: DirectGateway,
+    adapters: Mapping[str, Acquisition] | None,
+) -> tuple[ProviderRun | None, str | None]:
+    """One poll of each enabled Indian feed, when the setting is on."""
+    if not settings.job_india_enabled:
+        return None, None
+    names: list[ProviderName] = list(settings.job_india_providers)
+    options = FetchOptions(query="india feeds", limit=1)
+    if adapters is not None and all(name in adapters for name in names):
+        return await runner.execute(names, options, gateway, adapters), None
+    try:
+        feeds = load_feeds(settings.job_india_feed_file)
+    except (OSError, ValueError) as exc:
+        logger.error("india_feed_file_unreadable", extra={"error": type(exc).__name__})
+        return None, type(exc).__name__
+    async with make_feed_client() as client:
+        http = FeedHttp(client, feeds, store)
+        built: dict[str, Acquisition] = {
+            name: FeedProvider(name, feeds, http, settings.job_india_limit)
+            for name in settings.job_india_providers
+        }
+        return await runner.execute(names, options, gateway, built), None
+
+
+async def run(
+    settings: Settings,
+    adapters: Mapping[str, Acquisition] | None = None,
+    *,
+    india_only: bool = False,
+) -> JobReport:
     started = datetime.now(UTC)
     settings = settings.model_copy(update={"provenance_archive_enabled": False, "ai_strict": True})
     with signing_keys(settings) as settings:
@@ -205,17 +249,27 @@ async def run(settings: Settings, adapters: Mapping[str, Acquisition] | None = N
             async with build_worker(environment.client, settings, service):
                 runner = ProviderRunner(settings, store, resubmit_unfinished=True)
                 gateway = DirectGateway(service.repository, submissions)
-                report = await runner.execute(
-                    list(settings.job_providers),
-                    FetchOptions(
-                        query=settings.job_query,
-                        limit=settings.job_limit,
-                        country=settings.job_country,
-                    ),
-                    gateway,
-                    adapters,
-                )
-                queries, company_error = planned_company_queries(settings, started.date())
+                if india_only:
+                    report = ProviderRun(
+                        run_id=str(uuid4()),
+                        created_at=started,
+                        completed_at=started,
+                        status="submitted",
+                    )
+                    queries: list[str] = []
+                    company_error: str | None = None
+                else:
+                    report = await runner.execute(
+                        list(settings.job_providers),
+                        FetchOptions(
+                            query=settings.job_query,
+                            limit=settings.job_limit,
+                            country=settings.job_country,
+                        ),
+                        gateway,
+                        adapters,
+                    )
+                    queries, company_error = planned_company_queries(settings, started.date())
                 company_runs = []
                 for query in queries:
                     # The runner checks the provider's daily budget before each request.
@@ -227,10 +281,13 @@ async def run(settings: Settings, adapters: Mapping[str, Acquisition] | None = N
                             adapters,
                         )
                     )
+                india, india_error = await india_feeds(settings, runner, store, gateway, adapters)
                 every = report.model_copy(
                     update={
                         "outcomes": tuple(
-                            outcome for run in (report, *company_runs) for outcome in run.outcomes
+                            outcome
+                            for run in (report, *company_runs, *filter(None, [india]))
+                            for outcome in run.outcomes
                         )
                     }
                 )
@@ -248,17 +305,28 @@ async def run(settings: Settings, adapters: Mapping[str, Acquisition] | None = N
         company_queries=tuple(queries),
         company_runs=tuple(company_runs),
         company_error=company_error,
+        india_run=india,
+        india_error=india_error,
         completed=completed,
         already_done=already,
         failed=failed,
     )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="The daily news job.")
+    parser.add_argument(
+        "--india-only",
+        action="store_true",
+        help="poll only the Indian feeds (turns them on for this run); skip the providers",
+    )
+    args = parser.parse_args(argv)
     settings = get_settings()
+    if args.india_only:
+        settings = settings.model_copy(update={"job_india_enabled": True})
     configure_logging(settings.log_file)
     try:
-        report = asyncio.run(run(settings))
+        report = asyncio.run(run(settings, india_only=args.india_only))
     except Exception as exc:
         # The type only: messages from HTTP and key handling may carry secrets.
         print(json.dumps({"ok": False, "error": type(exc).__name__}), file=sys.stderr)
