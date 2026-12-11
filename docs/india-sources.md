@@ -88,7 +88,8 @@ Filing items are titled with the company name only, so the headline is
 The NSE symbol comes from the attachment's file name (`TITAN_10122026235956_...`) when
 there is one, so it is best-effort and unverified (one live example read `NAUKRI2`);
 5 of 50 announcements in the live run had one. N2a links filings by scrip code and company name and uses the symbol only as a hint
-(`docs/entity-linking.md`).
+(`docs/entity-linking.md`). The exchange category becomes an event type
+(`docs/event-taxonomy.md`).
 
 ## Running it
 

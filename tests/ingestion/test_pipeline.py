@@ -17,14 +17,19 @@ from aegis.ingestion.repository import IngestionJournalRow, IngestionRepository
 from aegis.ingestion.service import IngestionService
 from aegis.media.storage import ObjectMetadata
 from aegis.persistence.models import (
+    AnalysisRow,
     Base,
     DocumentMediaLinkRow,
     DocumentRow,
     IngestionRow,
     MediaAssetRow,
+    NewsEventRow,
     OutboxRow,
     RawObjectRow,
 )
+
+# Registers the provider tables, which entity linking reads, before create_all.
+from aegis.providers import persistence as _provider_tables  # noqa: F401
 
 
 class MemoryStorage:
@@ -101,6 +106,15 @@ def submission(source):
 def count(repository, model):
     with repository.sessions() as session:
         return session.scalar(select(func.count()).select_from(model))
+
+
+def outbox_complete(repository):
+    """Two ingestion events (ingested, normalized), one per analysis and one per news event.
+
+    Counted rather than fixed: the number of analyses grows with the pipeline's stages.
+    """
+    expected = 2 + count(repository, AnalysisRow) + count(repository, NewsEventRow)
+    return count(repository, OutboxRow) == expected
 
 
 async def run_pipeline(service, submission):
@@ -282,7 +296,7 @@ async def test_real_temporal_submission_identity_and_status(repository, submissi
             assert repository.get_document(status["result"]["document_id"])
             with pytest.raises(LookupError):
                 await client.status("missing-" + uuid4().hex)
-    assert count(repository, OutboxRow) == 5
+    assert outbox_complete(repository)
 
 
 async def test_concurrent_prepare_returns_one_ingestion(repository, submission):
@@ -412,7 +426,7 @@ async def test_temporal_pipeline_with_real_activities_and_api(repository, submis
     document = repository.get_document(result["document_id"])
     assert result["ingestion_id"] == document.ingestion_id
     assert count(repository, DocumentMediaLinkRow) == 1
-    assert count(repository, OutboxRow) == 5
+    assert outbox_complete(repository)
     app = create_app(Settings())
     app.state.ingestion_service = service
     with TestClient(app) as http:
@@ -475,7 +489,7 @@ async def test_live_minio_temporal_acceptance(repository, submission, tmp_path):
         )
         assert repository.get_document(result["document_id"]).title == "Historic notice"
         assert count(repository, DocumentMediaLinkRow) == 1
-        assert count(repository, OutboxRow) == 5
+        assert outbox_complete(repository)
         from fastapi.testclient import TestClient
 
         from aegis.settings import Settings

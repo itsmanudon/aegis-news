@@ -733,7 +733,7 @@ export interface components {
              * Analysis Type
              * @enum {string}
              */
-            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "entity_link" | "embedding" | "event_extraction" | "event_classification";
+            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "entity_link" | "india_event" | "novelty" | "embedding" | "event_extraction" | "event_classification";
             /**
              * Available At
              * Format: date-time
@@ -753,7 +753,7 @@ export interface components {
             /** Model Version */
             model_version: string;
             /** Outputs */
-            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EntityLinkResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
+            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EntityLinkResult"] | components["schemas"]["IndiaEventResult"] | components["schemas"]["NoveltyResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
             /** Provider */
             provider: string;
             /**
@@ -1501,6 +1501,41 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /**
+         * IndiaEventResult
+         * @description An event type from India taxonomy v2 (docs/event-taxonomy.md).
+         *
+         *     ``rule`` says where the label came from: the exchange feed itself (results, board
+         *     meetings, insider trading), the exchange's category for the filing, or keyword rules
+         *     over the headline and summary. ``category`` keeps the exchange's own text.
+         */
+        IndiaEventResult: {
+            /** Category */
+            category?: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "results" | "guidance" | "order_win" | "acquisition_merger" | "fund_raise" | "dividend" | "buyback" | "bonus_split" | "rating_change" | "management_change" | "pledge" | "insider_trade" | "bulk_block_deal" | "regulatory_action" | "litigation" | "plant_disruption" | "sector_policy" | "board_meeting" | "routine" | "other";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "india_event";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "exchange_feed" | "exchange_category" | "keywords";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+        };
         /** IngestionRequest */
         IngestionRequest: {
             /** Content Base64 */
@@ -1683,6 +1718,40 @@ export interface components {
             schema_version: "1";
             /** Summary */
             summary: string;
+        };
+        /**
+         * NoveltyResult
+         * @description Near-duplicate cluster and novelty, for the document or for one linked entity.
+         *
+         *     The row without ``entity_id`` is the document's: its cluster, the earlier document it
+         *     nearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours
+         *     before this one that tell the same story; ``novelty`` is 100 for the first and halves
+         *     with each.
+         */
+        NoveltyResult: {
+            /** Cluster Id */
+            cluster_id: string;
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Earlier */
+            earlier: number;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Novelty */
+            novelty: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "novelty";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Similarity */
+            similarity?: number | null;
         };
         /** ObjectReference */
         ObjectReference: {

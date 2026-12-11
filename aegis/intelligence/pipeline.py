@@ -17,17 +17,22 @@ from aegis.domain.models import (
     AnalysisResult,
     Entity,
     EntityExtractionResult,
+    EntityLinkResult,
     EntityMention,
     EntityResolutionResult,
     EventExtractionResult,
+    IndiaEventResult,
     NewsDocument,
     NewsEvent,
+    NoveltyResult,
     ProvenanceRecord,
 )
 from aegis.entities.materialize import materialize_mentions
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
 from aegis.intelligence.linking import BodyMention, headline_entities
+from aegis.intelligence.novelty import RELEVANT, Story
+from aegis.intelligence.novelty import WINDOW as NOVELTY_WINDOW
 from aegis.intelligence.persistence import append_analysis, from_row
 from aegis.intelligence.resolution import Resolver, match_keys
 from aegis.intelligence.runtime import name_spans
@@ -60,6 +65,8 @@ from aegis.security.persistence import SignedManifestRow
 # before name keys existed. Beyond it, candidates come only from the key lookup.
 SMALL_UNIVERSE = 1000
 MAX_CANDIDATES = 200
+# Earlier documents novelty compares one document with, newest first.
+MAX_EARLIER = 5000
 
 
 def stable_id(prefix: str, identity: str) -> str:
@@ -223,6 +230,96 @@ class AnalysisPipeline:
             ):
                 isins.setdefault(mapping.entity_id, mapping.identifier)
             return LinkingContext(document, subject, headline, body, isins)
+
+    def filing(self, document_id: str) -> tuple[NewsDocument, dict[str, Any] | None]:
+        """The document and the filing metadata its collector stored, if it is a filing."""
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            return document, filing_of(session, document_id)
+
+    def novelty_context(
+        self, document_id: str, run_key: str
+    ) -> tuple[NewsDocument, Story, list[str], list[Story]]:
+        """This document as a story, its linked entities, and the stories before it.
+
+        This run's links and event types describe the document; earlier documents are
+        described by their latest link, event and novelty analyses.
+        """
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            own = {
+                kind: session.get(AnalysisRow, stable_id("ana", f"{run_key}:{task}"))
+                for kind, task in (("entity_link", "linking"), ("india_event", "india_events"))
+            }
+            links = [
+                output
+                for row in (own["entity_link"],)
+                if row is not None and row.document_id == document_id
+                for output in from_row(row).outputs
+                if isinstance(output, EntityLinkResult)
+            ]
+            labels = frozenset(
+                output.label
+                for row in (own["india_event"],)
+                if row is not None and row.document_id == document_id
+                for output in from_row(row).outputs
+                if isinstance(output, IndiaEventResult)
+            )
+            current = Story(
+                document_id,
+                document.first_seen_at,
+                document.title,
+                relevant=frozenset(link.entity_id for link in links if link.relevance >= RELEVANT),
+                labels=labels,
+            )
+            rows = session.execute(
+                select(DocumentRow.document_id, DocumentRow.first_seen_at, DocumentRow.title)
+                .where(
+                    DocumentRow.document_id != document_id,
+                    DocumentRow.first_seen_at >= document.first_seen_at - NOVELTY_WINDOW,
+                    DocumentRow.first_seen_at <= document.first_seen_at,
+                )
+                .order_by(DocumentRow.first_seen_at.desc(), DocumentRow.document_id)
+                .limit(MAX_EARLIER)
+            ).all()
+            ids = [row.document_id for row in rows]
+            latest = (
+                select(AnalysisRow)
+                .where(
+                    AnalysisRow.document_id.in_(ids),
+                    AnalysisRow.analysis_type.in_(("entity_link", "india_event", "novelty")),
+                )
+                .order_by(
+                    AnalysisRow.document_id,
+                    AnalysisRow.analysis_type,
+                    AnalysisRow.created_at.desc(),
+                    AnalysisRow.analysis_id.desc(),
+                )
+                .distinct(AnalysisRow.document_id, AnalysisRow.analysis_type)
+            )
+            relevant: dict[str, set[str]] = {}
+            tags: dict[str, set[str]] = {}
+            clusters: dict[str, str] = {}
+            for row in session.scalars(latest) if ids else ():
+                for output in from_row(row).outputs:
+                    if isinstance(output, EntityLinkResult) and output.relevance >= RELEVANT:
+                        relevant.setdefault(row.document_id, set()).add(output.entity_id)
+                    elif isinstance(output, IndiaEventResult):
+                        tags.setdefault(row.document_id, set()).add(output.label)
+                    elif isinstance(output, NoveltyResult) and output.entity_id is None:
+                        clusters[row.document_id] = output.cluster_id
+            earlier = [
+                Story(
+                    row.document_id,
+                    row.first_seen_at,
+                    row.title,
+                    clusters.get(row.document_id),
+                    frozenset(relevant.get(row.document_id, ())),
+                    frozenset(tags.get(row.document_id, ())),
+                )
+                for row in rows
+            ]
+            return document, current, [link.entity_id for link in links], earlier
 
     def persist(self, document: NewsDocument, analysis: AnalysisResult, correlation_id: str) -> str:
         with self.repository.sessions.begin() as session:

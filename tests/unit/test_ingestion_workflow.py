@@ -47,6 +47,8 @@ async def test_real_temporal_retries_and_terminal_validation():
         "generate_embedding",
         "resolve_entities",
         "link_entities",
+        "classify_india_events",
+        "score_novelty",
         "extract_events",
     ):
 
@@ -129,6 +131,8 @@ async def test_workflow_dispatches_integrated_activities(monkeypatch):
         "generate_embedding",
         "resolve_entities",
         "link_entities",
+        "classify_india_events",
+        "score_novelty",
         "extract_events",
         "record_provenance",
     ]
