@@ -28,6 +28,7 @@ from aegis.contracts.feed import (
 from aegis.domain.ids import DocumentId
 from aegis.domain.models import AnalysisResult, EntityResolutionResult, EventExtractionResult
 from aegis.ingestion.repository import source_value
+from aegis.intelligence import hold
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import stable_id
 from aegis.intelligence.read_models import fingerprint, pack, unpack
@@ -126,8 +127,11 @@ def read(
     query = (
         select(DocumentRow, IngestionRow.source_url)
         .join(IngestionRow, IngestionRow.ingestion_id == DocumentRow.ingestion_id)
+        .join(SourceRow, SourceRow.source_id == DocumentRow.source_id)
         .where(
             DocumentRow.signed_xid.is_not(None),
+            # Publishers whose terms the owner has not confirmed stay local.
+            hold.published(),
             # Only transactions that have ended: a running one may still commit below.
             DocumentRow.signed_xid < finished_below(),
             tuple_(DocumentRow.signed_xid, DocumentRow.document_id) > tuple_(*after),
