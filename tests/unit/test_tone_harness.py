@@ -210,3 +210,30 @@ def test_prepare_refuses_an_unreviewed_extra_sheet(tmp_path, capsys):
     )
     assert main(["prepare", "--sentfin", str(path), "--extra", str(sheet)]) == 2
     assert "not reviewed" in capsys.readouterr().err
+
+
+def test_report_drops_paths_and_keeps_scores(tmp_path, capsys):
+    manifest = {
+        "task": "entity_tone",
+        "base": {"name": "microsoft/deberta-v3-small", "revision": "a36c", "licence": "mit"},
+        "data": {
+            "sentfin": {"path": "/Users/someone/aegis-data/sentfin/SEntFiN.csv", "sha256": "ab"},
+            "extra": [],
+            "seed": "n3",
+            "splits": {"test": {"examples": 2}},
+            "terms": "training only",
+        },
+        "parameters": {"epochs": 3},
+        "test": {"macro_f1": 0.8},
+        "resources": {"seconds": 1.0, "peak_device_bytes": 5, "peak_rss_bytes": 7},
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    assert main(["report", str(path)]) == 0
+    printed = capsys.readouterr().out
+    run = json.loads(printed)["runs"][0]
+    assert run["test"]["macro_f1"] == 0.8
+    assert run["data"]["sentfin_sha256"] == "ab"
+    assert run["resources"]["peak_rss_bytes"] == 7
+    assert len(run["manifest_sha256"]) == 64
+    assert "/Users/" not in printed and str(tmp_path) not in printed
