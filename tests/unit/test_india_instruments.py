@@ -91,3 +91,25 @@ def test_generator_rejects_the_wrong_file(tmp_path):
         )
         == 2
     )  # fmt: skip
+
+
+def test_a_name_bse_cut_short_is_not_an_alias(tmp_path, capsys):
+    (tmp_path / "nse.csv").write_text(
+        NSE.splitlines()[0]
+        + "\nSCILAL,Shipping Corporation of India Land and Assets Limited,EQ,x,10,1,INE0PB301013,10\n"
+    )
+    (tmp_path / "bse.csv").write_text(
+        BSE_HEAD
+        + "2026-12-10,2026-12-10,CM,BSE,STK,544142,INE0PB301013,SCILAL,A,,,,,SHIPPING CORPORATION OF INDIA,1"
+    )
+    (tmp_path / "none.json").write_text("{}")
+    (tmp_path / "empty.json").write_text("[]")
+    assert main(
+        ["--nse", str(tmp_path / "nse.csv"), "--bse", str(tmp_path / "bse.csv"),
+         "--aliases", str(tmp_path / "none.json"), "--existing", str(tmp_path / "empty.json"),
+         "--output", str(tmp_path / "out.json")]
+    ) == 0  # fmt: skip
+    report = json.loads(capsys.readouterr().out)
+    (seed,) = json.loads((tmp_path / "out.json").read_text())
+    assert seed["aliases"] == ["Shipping Corporation of India Land and Assets"]
+    assert report["bse_names_cut_short"] == ["XBOM 544142: SHIPPING CORPORATION OF INDIA"]

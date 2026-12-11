@@ -94,6 +94,7 @@ def build(
     conflicts: list[str] = []
     invalid: list[str] = []
     skipped_paper: list[str] = []
+    truncated: list[str] = []
     for row in nse:
         isin, symbol, name = row["ISIN NUMBER"], row["SYMBOL"], row["NAME OF COMPANY"]
         if not ISIN.fullmatch(isin):
@@ -113,7 +114,14 @@ def build(
         entry = by_isin.setdefault(isin, {"isin": isin, "nse": [], "bse": [], "names": []})
         if code not in entry["bse"]:
             entry["bse"].append(code)
-        entry["names"].append(name)
+        # BSE cuts long names short ("Shipping Corporation of India Land and Assets"
+        # becomes a prefix). A cut-off name would be a wrong alias for another company.
+        if not any(
+            normalized_name(n).startswith(normalized_name(name) + " ") for n in entry["names"]
+        ):
+            entry["names"].append(name)
+        else:
+            truncated.append(f"XBOM {code}: {name}")
     seeds: list[dict[str, Any]] = []
     for isin in sorted(by_isin):
         entry = by_isin[isin]
@@ -159,6 +167,7 @@ def build(
         "names_shared_by_isins": {k: v for k, v in sorted(shared.items()) if len(v) > 1},
         "invalid_rows": invalid,
         "bse_rows_not_equity_shares": len(skipped_paper),
+        "bse_names_cut_short": truncated,
     }
     return seeds, report
 

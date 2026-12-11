@@ -1007,7 +1007,6 @@
   {
     "name": "Life Insurance Corporation Of India",
     "aliases": [
-      "LIFE INSURANCE CORPORATION OF",
       "LIC"
     ],
     "listings": [
@@ -1284,27 +1283,6 @@
       {
         "scheme": "isin",
         "identifier": "INE467B01029"
-      }
-    ]
-  },
-  {
-    "name": "Tata Motors Passenger Vehicles",
-    "aliases": [
-      "Tata Motors Passenger Vehicles Limited",
-      "Tata Motors"
-    ],
-    "listings": [
-      {
-        "identifier": "TMPV",
-        "venue": "XNSE"
-      },
-      {
-        "identifier": "500570",
-        "venue": "XBOM"
-      },
-      {
-        "scheme": "isin",
-        "identifier": "INE155A01022"
       }
     ]
   },
