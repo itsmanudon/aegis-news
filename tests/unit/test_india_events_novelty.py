@@ -1,0 +1,175 @@
+"""India event taxonomy v2 and novelty (N2b): the rules, without a database."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+
+from aegis.domain.ids import new_id
+from aegis.domain.models import NewsDocument, NoveltyResult
+from aegis.intelligence.india_events import IndiaEventClassifier, classify
+from aegis.intelligence.novelty import NoveltyScorer, Story, jaccard, score, tokens
+
+T0 = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+ROOT = f"doc_{UUID(int=99)}"
+
+
+def labels(title, text="", filing=None):
+    return [row[0] for row in classify(title, text, filing)]
+
+
+@pytest.mark.parametrize(
+    ("feed", "category", "label", "rule"),
+    [
+        ("nse-financial-results", "Financial Results", "results", "exchange_feed"),
+        ("nse-board-meetings", "Board Meeting", "board_meeting", "exchange_feed"),
+        ("nse-insider-trading", "Insider Trading", "insider_trade", "exchange_feed"),
+        ("nse-announcements", "Credit Rating", "rating_change", "exchange_category"),
+        ("nse-announcements", "Analyst/Investor Meet Para A-XBRL", "routine", "exchange_category"),
+        ("nse-announcements", "Record Date Updates", "routine", "exchange_category"),
+        ("nse-announcements", "Security Cover Certificate", "routine", "exchange_category"),
+        ("nse-announcements", "Financial Result Updates", "results", "exchange_category"),
+        (
+            "nse-announcements",
+            "Actions initiated/taken or orders passed-XBRL",
+            "regulatory_action",
+            "exchange_category",
+        ),
+        (
+            "nse-corporate-actions",
+            "INTERIM DIVIDEND - RS 1.25 PER SHARE",
+            "dividend",
+            "exchange_category",
+        ),
+        ("nse-corporate-actions", "BONUS 1:1", "bonus_split", "exchange_category"),
+    ],
+)
+def test_exchange_labels_come_first(feed, category, label, rule):
+    rows = classify("Some Company Limited: anything", "", {"feed": feed, "category": category})
+    assert [(row[0], row[2], row[3]) for row in rows] == [(label, rule, category)]
+
+
+def test_generic_categories_and_news_fall_back_to_keywords():
+    bse = {"feed": "bse-announcements", "category": "BSE Announcements"}
+    assert labels("Bharat Heavy Electricals Ltd: Order Receipt from M/s Dangote", "", bse) == [
+        "order_win"
+    ]
+    general = {"feed": "nse-announcements", "category": "General Updates"}
+    assert labels("X Limited: Allotment of NCDs", "", general) == ["fund_raise"]
+    assert labels("Atomberg raises ₹596.41 crore from 38 anchor investors") == ["fund_raise"]
+    # Guidance, not a fund raise: an amount is needed.
+    assert labels("Infosys raises guidance") == ["guidance"]
+    assert labels("Patel Engineering emerges as lowest bidder for ₹4,534 crore project") == [
+        "order_win"
+    ]
+    assert labels("Goldman Sachs lap up Meesho shares via block deals") == ["bulk_block_deal"]
+    assert labels("SEBI penalty on X") == ["regulatory_action"]
+    assert labels("Promoter pledge rises at Y") == ["pledge"]
+    # Several rules can match; routine is dropped when anything else does.
+    assert labels("Outcome of Board Meeting: appointment of a new CFO, intimation") == [
+        "management_change",
+        "board_meeting",
+    ]
+    assert labels("Nifty ends higher") == ["other"]
+
+
+def test_classifier_envelope_keeps_rule_and_category():
+    document = doc("ICRA Limited: Schedule of meet")
+    result = IndiaEventClassifier().classify(
+        document, {"feed": "nse-announcements", "category": "Analyst/Investor Meet"}
+    )
+    assert result.analysis_type == "india_event" and result.model_version == "1"
+    (row,) = result.outputs
+    assert (row.label, row.rule, row.category, row.confidence) == (
+        "routine",
+        "exchange_category",
+        "Analyst/Investor Meet",
+        0.9,
+    )
+
+
+def doc(title):
+    return NewsDocument(
+        document_id=new_id("doc"),
+        ingestion_id=new_id("ing"),
+        source_id=new_id("src"),
+        title=title,
+        text="Body.",
+        first_seen_at=T0,
+        ingested_at=T0,
+        created_at=T0,
+    )
+
+
+def story(number, minutes, title, cluster=None, relevant=(), labels=()):
+    return Story(
+        f"doc_{UUID(int=number)}",
+        T0 + timedelta(minutes=minutes),
+        title,
+        cluster,
+        frozenset(relevant),
+        frozenset(labels),
+    )
+
+
+def test_headline_tokens_drop_small_words_numbers_and_legal_forms():
+    assert tokens("ICRA Ltd: Schedule of the meet on 12 Dec") == {"icra", "schedule", "meet", "dec"}
+    assert jaccard(frozenset(), frozenset({"a"})) == 0.0
+
+
+def test_first_story_is_novel_and_a_near_duplicate_joins_its_cluster():
+    first = story(1, 0, "Swiggy extends rally, zooms 12% on huge volume")
+    (row,) = score(first, [], [])
+    assert (row.cluster_id, row.duplicate_of, row.earlier, row.novelty) == (
+        first.document_id,
+        None,
+        0,
+        100,
+    )
+    second = story(2, 30, "Swiggy extends rally, zooms 12% on heavy volume")
+    third = story(3, 60, "Swiggy zooms 12% as rally extends on huge volume")
+    (row,) = score(third, [], [first, second])
+    assert row.duplicate_of == first.document_id and row.cluster_id == first.document_id
+    assert (row.earlier, row.novelty) == (2, 25)
+    assert row.similarity is not None and row.similarity >= 0.6
+
+
+def test_only_the_24_hours_before_count_never_later_stories():
+    current = story(5, 24 * 60 + 1, "Swiggy extends rally, zooms 12% on huge volume")
+    old = story(1, 0, "Swiggy extends rally, zooms 12% on huge volume")
+    later = story(9, 24 * 60 + 2, "Swiggy extends rally, zooms 12% on huge volume")
+    (row,) = score(current, [], [old, later])
+    assert (row.earlier, row.novelty, row.duplicate_of) == (0, 100, None)
+
+
+def test_entity_novelty_joins_nse_and_bse_copies_of_one_announcement():
+    entity = f"ent_{UUID(int=7)}"
+    nse = story(1, 0, "ICRA Limited: Schedule of meet", relevant=[entity], labels=["order_win"])
+    bse = story(2, 5, "ICRA Ltd: Receipt of an order from a client", labels=["order_win"])
+    other_id = f"ent_{UUID(int=8)}"
+    rows = score(bse, [entity, other_id], [nse])
+    document, icra, other = rows
+    assert document.entity_id is None and document.novelty == 100  # headlines differ
+    assert (icra.entity_id, icra.earlier, icra.novelty) == (entity, 1, 50)
+    assert (other.entity_id, other.novelty) == (other_id, 100)
+    # Routine filings never make each other old news.
+    routine = story(3, 10, "ICRA Ltd: Trading window", labels=["routine"])
+    earlier = story(4, 1, "ICRA: Newspaper publication", relevant=[entity], labels=["routine"])
+    assert score(routine, [entity], [earlier])[1].novelty == 100
+
+
+def test_a_later_story_inherits_the_cluster_name_of_the_story_it_repeats():
+    first = story(1, 0, "Swiggy extends rally zooms on huge volume", cluster=ROOT)
+    (row,) = score(story(2, 5, "Swiggy extends rally zooms on huge volume"), [], [first])
+    assert row.cluster_id == ROOT
+
+
+def test_scorer_envelope():
+    document = doc("Swiggy extends rally")
+    current = Story(document.document_id, T0, document.title)
+    a, b = f"ent_{UUID(int=1)}", f"ent_{UUID(int=2)}"
+    result = NoveltyScorer().score(document, current, [b, a, a], [])
+    assert result.analysis_type == "novelty"
+    assert [row.entity_id for row in result.outputs] == [None, a, b]
+    with pytest.raises(ValueError):
+        NoveltyResult(cluster_id=document.document_id, earlier=0, novelty=101)

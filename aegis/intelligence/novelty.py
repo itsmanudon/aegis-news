@@ -129,7 +129,13 @@ def score(
                 best = key
     duplicate = best[3] if best else None
     cluster = duplicate.cluster if duplicate else current.document_id
-    in_cluster = [story for story in window if story.cluster == cluster or story is duplicate]
+    # The same story: in the cluster, or a near-duplicate headline whose own analysis
+    # (an older document's) never named a cluster.
+    in_cluster = [
+        story
+        for story in window
+        if story.cluster == cluster or jaccard(own, tokens(story.title)) >= DUPLICATE
+    ]
 
     def novelty(count: int) -> int:
         return round(100 * DECAY**count)
