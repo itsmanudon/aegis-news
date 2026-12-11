@@ -19,3 +19,7 @@ class ModelUnavailable(IntelligenceError):
 
 class UnsupportedLanguage(IntelligenceError):
     pass
+
+
+class StageDisabled(IntelligenceError):
+    """The stage is switched off by configuration: no analysis, and not a failure."""

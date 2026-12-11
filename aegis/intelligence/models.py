@@ -13,7 +13,11 @@ from aegis.intelligence.local_runtime import LocalRuntime
 from aegis.intelligence.taxonomy import EVENTS, NEGATIVE, POSITIVE, TOPICS
 
 
-def registry_manifest(specs: Profile, *, download: bool = False) -> dict[str, Any]:
+def registry_manifest(
+    specs: Profile, *, download: bool = False, sentiment: bool = False
+) -> dict[str, Any]:
+    """``sentiment`` also downloads a non-baseline sentiment model. Off by default: that
+    stage is switched off pending N3 (settings.ai_sentiment_enabled)."""
     manifest: dict[str, Any] = {
         "implementation": IMPLEMENTATION_VERSION,
         "profile": specs.model_dump(),
@@ -21,12 +25,16 @@ def registry_manifest(specs: Profile, *, download: bool = False) -> dict[str, An
         "taxonomies": {"topics": TOPICS, "events": EVENTS},
         "lexicon": {"positive": POSITIVE, "negative": NEGATIVE},
         "artifacts": {},
+        "sentiment_enabled": sentiment or specs.sentiment.backend == "baseline",
     }
     manifest["registry_hash"] = configuration_hash(manifest)
     if download:
         hub = importlib.import_module("huggingface_hub")
         seen = set()
-        for spec in (specs.ner, specs.topic, specs.sentiment, specs.event, specs.embedding):
+        wanted = [specs.ner, specs.topic, specs.event, specs.embedding]
+        if sentiment:
+            wanted.append(specs.sentiment)
+        for spec in wanted:
             key = f"{spec.model_name}@{spec.revision}"
             if spec.backend == "baseline" or key in seen:
                 continue
@@ -69,13 +77,22 @@ def main() -> None:
     parser.add_argument("--config", type=Path, help="custom immutable Profile JSON")
     parser.add_argument("--download", action="store_true", help="explicitly allow weight downloads")
     parser.add_argument("--manifest", type=Path, help="write manifest rather than printing JSON")
+    parser.add_argument(
+        "--with-sentiment",
+        action="store_true",
+        help="also fetch the sentiment model (off pending N3; non-commercial licence)",
+    )
     args = parser.parse_args()
     specs = (
         Profile.model_validate_json(args.config.read_text())
         if args.config
         else profile(args.profile)
     )
-    result = json.dumps(registry_manifest(specs, download=args.download), indent=2, sort_keys=True)
+    result = json.dumps(
+        registry_manifest(specs, download=args.download, sentiment=args.with_sentiment),
+        indent=2,
+        sort_keys=True,
+    )
     if args.manifest:
         args.manifest.write_text(result + "\n", encoding="utf-8")
     else:

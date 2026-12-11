@@ -10,7 +10,12 @@ from temporalio.exceptions import ApplicationError
 
 from aegis.ingestion.service import IngestionService
 from aegis.intelligence.engine import IntelligenceEngine
-from aegis.intelligence.errors import IntelligenceError, InvalidPrediction, ModelUnavailable
+from aegis.intelligence.errors import (
+    IntelligenceError,
+    InvalidPrediction,
+    ModelUnavailable,
+    StageDisabled,
+)
 from aegis.intelligence.india_events import IndiaEventClassifier
 from aegis.intelligence.linking import EntityLinker
 from aegis.intelligence.novelty import NoveltyScorer
@@ -100,6 +105,11 @@ class IntelligenceActivities:
                         result = self.novelty.score(document, current, linked, earlier)
                     case _:
                         raise ValueError("unknown AI task")
+            except StageDisabled:
+                # Switched off by configuration (sentiment, N3e): not a failure, even
+                # in strict mode, and nothing is signed for it.
+                logger.info("ai_stage_disabled", extra={"stage": task})
+                return {"status": "disabled", "reason": "StageDisabled"}
             except IntelligenceError as exc:
                 if self.strict and isinstance(exc, ModelUnavailable | InvalidPrediction):
                     logger.error(

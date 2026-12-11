@@ -115,7 +115,7 @@ texts and pinned model revisions. CPU/GPU categorical predictions and metrics ma
 | Resolution accuracy, gold mentions/tiny supplied candidates | 1.000 | 1.000 | 1.000 |
 | Coarse paired-document retrieval MRR | 0.199 | 0.809 | 0.809 |
 
-Light uses BERT NER, FinBERT sentiment and MiniLM embeddings; topics/events/resolution
+Light uses BERT NER, FinBERT sentiment and MiniLM embeddings (FinBERT is now switched off pending N3: it is non-commercial, see `docs/sentiment-licences.md`); topics/events/resolution
 remain baselines. Both profiles miss all three mixed-sentiment cases. Warm seven-task
 medians were 3.47/140.58/62.65 ms (Offline/CPU/GPU); GPU peak allocated VRAM was 975 MiB.
 Warm complete five-item Temporal workflow medians were 2.643/2.564/1.834 s. The tiny

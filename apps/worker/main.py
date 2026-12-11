@@ -25,7 +25,7 @@ def build_worker(client: Client, settings: Settings, service: IngestionService) 
     ingestion = IngestionActivities(service)
     intelligence = IntelligenceActivities(
         service,
-        build_engine(settings.ai_profile),
+        build_engine(settings.ai_profile, sentiment_enabled=settings.ai_sentiment_enabled),
         AnalysisPipeline(
             service.repository,
             ProvenanceService(
