@@ -95,6 +95,82 @@
       "title": "EntityExtractionResult",
       "type": "object"
     },
+    "EntityLinkResult": {
+      "additionalProperties": false,
+      "description": "One entity a document is about, its ISIN when listed, and how central it is.\n\n``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in\nprofessional news analytics; consumers usually keep 75 and above. ``basis`` says\nwhere the entity was found: the filing's own company, the headline, or only the\nbody. ``method`` says how it was linked.",
+      "properties": {
+        "basis": {
+          "enum": [
+            "filing",
+            "headline",
+            "body"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "entity_id": {
+          "pattern": "^ent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "isin": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Isin"
+        },
+        "mentions": {
+          "minimum": 0,
+          "title": "Mentions",
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "scrip_code",
+            "company_name",
+            "symbol",
+            "headline_name",
+            "resolution"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "relevance": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Relevance",
+          "type": "integer"
+        },
+        "result_type": {
+          "const": "entity_link",
+          "default": "entity_link",
+          "title": "Result Type",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id",
+        "relevance",
+        "basis",
+        "method",
+        "mentions"
+      ],
+      "title": "EntityLinkResult",
+      "type": "object"
+    },
     "EntityResolutionResult": {
       "additionalProperties": false,
       "properties": {
@@ -357,6 +433,7 @@
         "sentiment",
         "entity_extraction",
         "entity_resolution",
+        "entity_link",
         "embedding",
         "event_extraction",
         "event_classification"
@@ -402,6 +479,7 @@
           "mapping": {
             "embedding": "#/$defs/EmbeddingResult",
             "entity_extraction": "#/$defs/EntityExtractionResult",
+            "entity_link": "#/$defs/EntityLinkResult",
             "entity_resolution": "#/$defs/EntityResolutionResult",
             "event_classification": "#/$defs/EventClassificationResult",
             "event_extraction": "#/$defs/EventExtractionResult",
@@ -422,6 +500,9 @@
           },
           {
             "$ref": "#/$defs/EntityResolutionResult"
+          },
+          {
+            "$ref": "#/$defs/EntityLinkResult"
           },
           {
             "$ref": "#/$defs/EmbeddingResult"

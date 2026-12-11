@@ -28,10 +28,14 @@ from aegis.entities.materialize import materialize_mentions
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
 from aegis.intelligence.persistence import append_analysis, from_row
-from aegis.intelligence.resolution import match_keys
+from aegis.intelligence.linking import BodyMention, headline_entities
+from aegis.intelligence.resolution import Resolver, match_keys
+from aegis.intelligence.runtime import name_spans
+from aegis.intelligence.subjects import LinkingContext, filing_of, filing_subject
 from aegis.media.storage import ObjectStorage
 from aegis.persistence.models import (
     AnalysisRow,
+    AssetMappingRow,
     Base,
     DocumentMediaLinkRow,
     DocumentRow,
@@ -133,51 +137,92 @@ class AnalysisPipeline:
                     .order_by(EntityMentionRow.mention_id)
                 )
             )
-            # Candidates are curated canonical records, never synthesized from model spans.
-            # They are found by key: every entity whose stored name or alias equals a
-            # mention's match key. That is an index lookup per mention, so the cost does
-            # not grow with the number of entities.
-            keys = {key for mention in mentions for key in match_keys(mention.surface)}
-            ids = (
-                set(
-                    session.scalars(
-                        select(EntityNameRow.entity_id)
-                        .where(EntityNameRow.key.in_(keys))
-                        .order_by(EntityNameRow.entity_id)
-                        .limit(MAX_CANDIDATES)
-                    )
-                )
-                if keys
-                else set()
-            )
-            # A small curated set is also offered whole, as before, so entities written
-            # without name keys (fixtures, the demo seed) still resolve and near-miss
-            # spellings can be scored. Past this size only keyed entities are reachable.
-            small = list(
+            candidates, names = self.candidates(session, [m.surface for m in mentions])
+            return mentions, candidates, names
+
+    @staticmethod
+    def candidates(
+        session: Session, surfaces: list[str]
+    ) -> tuple[tuple[Entity, ...], dict[str, tuple[str, ...]]]:
+        """The entities ``surfaces`` could name, and the stored names of each."""
+        # Candidates are curated canonical records, never synthesized from model spans.
+        # They are found by key: every entity whose stored name or alias equals a
+        # mention's match key. That is an index lookup per mention, so the cost does
+        # not grow with the number of entities.
+        keys = {key for surface in surfaces for key in match_keys(surface)}
+        ids = (
+            set(
                 session.scalars(
-                    select(EntityRow.entity_id)
-                    .order_by(EntityRow.entity_id)
-                    .limit(SMALL_UNIVERSE + 1)
+                    select(EntityNameRow.entity_id)
+                    .where(EntityNameRow.key.in_(keys))
+                    .order_by(EntityNameRow.entity_id)
+                    .limit(MAX_CANDIDATES)
                 )
             )
-            if len(small) <= SMALL_UNIVERSE:
-                ids.update(small)
-            candidates = tuple(
-                record(Entity, row)
-                for row in session.scalars(
-                    select(EntityRow)
-                    .where(EntityRow.entity_id.in_(ids))
-                    .order_by(EntityRow.entity_id)
-                )
+            if keys
+            else set()
+        )
+        # A small curated set is also offered whole, as before, so entities written
+        # without name keys (fixtures, the demo seed) still resolve and near-miss
+        # spellings can be scored. Past this size only keyed entities are reachable.
+        small = list(
+            session.scalars(
+                select(EntityRow.entity_id).order_by(EntityRow.entity_id).limit(SMALL_UNIVERSE + 1)
             )
-            names: dict[str, list[str]] = {}
-            for name in session.scalars(
-                select(EntityNameRow)
-                .where(EntityNameRow.entity_id.in_(ids))
-                .order_by(EntityNameRow.entity_id, EntityNameRow.key)
+        )
+        if len(small) <= SMALL_UNIVERSE:
+            ids.update(small)
+        candidates = tuple(
+            record(Entity, row)
+            for row in session.scalars(
+                select(EntityRow).where(EntityRow.entity_id.in_(ids)).order_by(EntityRow.entity_id)
+            )
+        )
+        names: dict[str, list[str]] = {}
+        for name in session.scalars(
+            select(EntityNameRow)
+            .where(EntityNameRow.entity_id.in_(ids))
+            .order_by(EntityNameRow.entity_id, EntityNameRow.key)
+        ):
+            names.setdefault(name.entity_id, []).append(name.key)
+        return candidates, {key: tuple(value) for key, value in names.items()}
+
+    def linking_context(self, document_id: str, run_key: str) -> LinkingContext:
+        """What the linker needs: the filing's company, headline entities, body links, ISINs.
+
+        Body links come from this run's resolution analysis. Mappings and names are read
+        as stored now, when the link analysis is made; its ``available_at`` records that.
+        """
+        resolver = Resolver()
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            subject = filing_subject(session, filing_of(session, document_id))
+            spans = [surface for surface, _, _ in name_spans(document.title)]
+            candidates, names = self.candidates(session, spans)
+            headline = headline_entities(document.title, candidates, names, resolver)
+            body: list[BodyMention] = []
+            resolution = session.get(AnalysisRow, stable_id("ana", f"{run_key}:resolution"))
+            if resolution is not None and resolution.document_id == document_id:
+                linked = {
+                    output.mention_id: output.entity_id
+                    for output in from_row(resolution).outputs
+                    if isinstance(output, EntityResolutionResult) and output.entity_id
+                }
+                for mention in session.scalars(
+                    select(EntityMentionRow).where(EntityMentionRow.mention_id.in_(linked))
+                ):
+                    body.append(BodyMention(linked[mention.mention_id], mention.start_offset))
+            ids = {entity_id for entity_id, _ in headline} | {m.entity_id for m in body}
+            if subject is not None:
+                ids.add(subject.entity_id)
+            isins: dict[str, str] = {}
+            for mapping in session.scalars(
+                select(AssetMappingRow)
+                .where(AssetMappingRow.entity_id.in_(ids), AssetMappingRow.scheme == "isin")
+                .order_by(AssetMappingRow.entity_id, AssetMappingRow.identifier)
             ):
-                names.setdefault(name.entity_id, []).append(name.key)
-            return mentions, candidates, {key: tuple(value) for key, value in names.items()}
+                isins.setdefault(mapping.entity_id, mapping.identifier)
+            return LinkingContext(document, subject, headline, body, isins)
 
     def persist(self, document: NewsDocument, analysis: AnalysisResult, correlation_id: str) -> str:
         with self.repository.sessions.begin() as session:

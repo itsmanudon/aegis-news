@@ -46,6 +46,7 @@ async def test_real_temporal_retries_and_terminal_validation():
         "analyze_sentiment",
         "generate_embedding",
         "resolve_entities",
+        "link_entities",
         "extract_events",
     ):
 
@@ -115,6 +116,7 @@ async def test_workflow_dispatches_integrated_activities(monkeypatch):
     monkeypatch.setattr(workflows.workflow, "execute_activity", execute)
     monkeypatch.setattr(workflows.workflow, "now", lambda: datetime.now(UTC))
     monkeypatch.setattr(workflows.workflow, "info", lambda: SimpleNamespace(workflow_id="test-run"))
+    monkeypatch.setattr(workflows.workflow, "patched", lambda patch_id: True)
     result = await NewsIngestionWorkflow().run("{}")
     assert result["document_id"] == "doc"
     assert [call[0] for call in calls] == [
@@ -126,6 +128,7 @@ async def test_workflow_dispatches_integrated_activities(monkeypatch):
         "analyze_sentiment",
         "generate_embedding",
         "resolve_entities",
+        "link_entities",
         "extract_events",
         "record_provenance",
     ]

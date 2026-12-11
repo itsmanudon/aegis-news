@@ -157,6 +157,24 @@ class EntityResolutionResult(DomainRecord):
     confidence: Confidence
 
 
+class EntityLinkResult(DomainRecord):
+    """One entity a document is about, its ISIN when listed, and how central it is.
+
+    ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in
+    professional news analytics; consumers usually keep 75 and above. ``basis`` says
+    where the entity was found: the filing's own company, the headline, or only the
+    body. ``method`` says how it was linked.
+    """
+
+    result_type: Literal["entity_link"] = "entity_link"
+    entity_id: EntityId
+    isin: str | None = Field(default=None, pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+    relevance: int = Field(ge=0, le=100)
+    basis: Literal["filing", "headline", "body"]
+    method: Literal["scrip_code", "company_name", "symbol", "headline_name", "resolution"]
+    mentions: int = Field(ge=0)
+
+
 class EntityExtractionResult(DomainRecord):
     result_type: Literal["entity_extraction"] = "entity_extraction"
     surface: NonEmpty
@@ -199,6 +217,7 @@ ModelOutput = Annotated[
     | SentimentResult
     | EntityExtractionResult
     | EntityResolutionResult
+    | EntityLinkResult
     | EmbeddingResult
     | EventExtractionResult
     | EventClassificationResult,
@@ -214,6 +233,7 @@ class AnalysisResult(DomainRecord):
         "sentiment",
         "entity_extraction",
         "entity_resolution",
+        "entity_link",
         "embedding",
         "event_extraction",
         "event_classification",

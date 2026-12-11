@@ -1,0 +1,81 @@
+"""The company an exchange filing is about, read from the collector's evidence."""
+
+from dataclasses import dataclass
+from typing import Any, cast
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from aegis.domain.models import NewsDocument
+from aegis.intelligence.linking import BodyMention, Subject
+from aegis.intelligence.resolution import match_keys
+from aegis.persistence.models import AssetMappingRow, EntityNameRow
+from aegis.providers.persistence import ProviderArticleRow, ProviderEvidenceRow
+
+
+@dataclass(frozen=True)
+class LinkingContext:
+    document: NewsDocument
+    subject: Subject | None
+    headline: list[tuple[str, int]]
+    body: list[BodyMention]
+    isins: dict[str, str]
+
+
+def filing_of(session: Session, document_id: str) -> dict[str, Any] | None:
+    """The filing metadata N1's collectors stored for this document, if it is a filing."""
+    metadata: dict[str, Any]
+    for metadata in session.scalars(
+        select(ProviderEvidenceRow.metadata_value)
+        .join(ProviderArticleRow, ProviderArticleRow.article_id == ProviderEvidenceRow.article_id)
+        .where(ProviderArticleRow.document_id == document_id)
+        .order_by(ProviderEvidenceRow.acquired_at, ProviderEvidenceRow.evidence_key)
+    ):
+        filing: Any = metadata.get("filing")
+        if isinstance(filing, dict):
+            return cast(dict[str, Any], filing)
+    return None
+
+
+def listed(session: Session, venue: str, identifier: str) -> set[str]:
+    return set(
+        session.scalars(
+            select(AssetMappingRow.entity_id).where(
+                AssetMappingRow.scheme == "exchange_symbol",
+                AssetMappingRow.venue == venue,
+                AssetMappingRow.identifier == identifier,
+            )
+        )
+    )
+
+
+def filing_subject(session: Session, filing: dict[str, Any] | None) -> Subject | None:
+    """Scrip code first (exact), then the company name, then the NSE symbol as a hint.
+
+    A name owned by several entities is settled by the symbol only when the symbol names
+    one of them; otherwise the filing stays unlinked rather than guessed.
+    """
+    if not filing:
+        return None
+    code = filing.get("scrip_code")
+    if code:
+        found = listed(session, "XBOM", str(code))
+        if len(found) == 1:
+            return Subject(found.pop(), "scrip_code")
+    symbol = filing.get("symbol")
+    by_symbol = listed(session, "XNSE", str(symbol)) if symbol else set()
+    company = filing.get("company")
+    keys = set(match_keys(company)) if company else set()
+    by_name = (
+        set(session.scalars(select(EntityNameRow.entity_id).where(EntityNameRow.key.in_(keys))))
+        if keys
+        else set()
+    )
+    if len(by_name) == 1:
+        return Subject(by_name.pop(), "company_name")
+    if by_name:
+        both = by_name & by_symbol
+        return Subject(both.pop(), "symbol") if len(both) == 1 else None
+    if len(by_symbol) == 1:
+        return Subject(by_symbol.pop(), "symbol")
+    return None
