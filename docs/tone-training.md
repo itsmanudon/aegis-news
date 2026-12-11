@@ -52,10 +52,15 @@ best dev macro-F1, saves it as safetensors, scores it once on the test split and
 per-epoch dev scores, test scores and the environment. The manifest holds no text. The
 output directory must be outside the repository and empty.
 
+## Runs
+
+First runs (N3f, 12 Dec 2026): `docs/evaluation/tone-runs-2026-12-12.md`. RoBERTa-base
+0.8965 and DeBERTa-v3-small 0.8826 test macro-F1 on SEntFiN; nothing scored on N4.
+
 ## Not done yet
 
-- No model has been trained: torch and transformers are not installed in the Aegis
-  environment, and training is a separate local run.
+- Training runs in a separate environment (torch, transformers, sentencepiece,
+  protobuf), not the repo's: `~/aegis-data/venvs/tone` on the Mac.
 - Wiring a trained model into the `light`/`full` profiles, turning sentiment back on
   (`AEGIS_AI_SENTIMENT_ENABLED`) and adding sentiment to read contract v2.
 - Scoring on Aegis's own labels: after the owner reviews N4.
