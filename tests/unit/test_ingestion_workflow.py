@@ -133,6 +133,7 @@ async def test_workflow_dispatches_integrated_activities(monkeypatch):
         "link_entities",
         "classify_india_events",
         "score_novelty",
+        "analyze_entity_tone",
         "extract_events",
         "record_provenance",
     ]

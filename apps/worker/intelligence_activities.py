@@ -20,6 +20,7 @@ from aegis.intelligence.india_events import IndiaEventClassifier
 from aegis.intelligence.linking import EntityLinker
 from aegis.intelligence.novelty import NoveltyScorer
 from aegis.intelligence.pipeline import AnalysisPipeline, stable_id
+from aegis.intelligence.tone.provider import TONE_BASES
 from aegis.observability.logging import correlation_id_context
 from aegis.provenance.service import canonical
 from aegis.security.crypto import EncryptedPayload
@@ -98,6 +99,11 @@ class IntelligenceActivities:
                             self.pipeline.filing, document_id
                         )
                         result = self.india_events.classify(document, filing)
+                    case "entity_tone":
+                        document, links = await asyncio.to_thread(
+                            self.pipeline.tone_context, document_id, run_key, TONE_BASES
+                        )
+                        result = await self.engine.tone.analyze_links(document, links)
                     case "novelty":
                         document, current, linked, earlier = await asyncio.to_thread(
                             self.pipeline.novelty_context, document_id, run_key
@@ -167,6 +173,10 @@ class IntelligenceActivities:
     async def novel(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
         return await self.analyze("novelty", document_id, run_key, correlation_id)
 
+    @activity.defn(name="analyze_entity_tone")
+    async def tone(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
+        return await self.analyze("entity_tone", document_id, run_key, correlation_id)
+
     @activity.defn(name="extract_events")
     async def events(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
         return await self.analyze("events", document_id, run_key, correlation_id)
@@ -217,6 +227,7 @@ class IntelligenceActivities:
             self.linking,
             self.india,
             self.novel,
+            self.tone,
             self.events,
             self.provenance,
         ]

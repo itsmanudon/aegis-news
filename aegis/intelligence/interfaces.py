@@ -1,6 +1,6 @@
 """Typed model ports. No models, providers, inference or downloads in this phase."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from aegis.domain.models import AnalysisResult, Entity, EntityMention, NewsDocument
@@ -8,6 +8,14 @@ from aegis.domain.models import AnalysisResult, Entity, EntityMention, NewsDocum
 
 class SentimentAnalyzer(Protocol):
     async def analyze(self, document: NewsDocument) -> AnalysisResult: ...
+
+
+class EntityToneAnalyzer(Protocol):
+    """One tone per linked company (N3g); ``links`` are (entity_id, name) pairs."""
+
+    async def analyze_links(
+        self, document: NewsDocument, links: Sequence[tuple[str, str]]
+    ) -> AnalysisResult: ...
 
 
 class TopicClassifier(Protocol):

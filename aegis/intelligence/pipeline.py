@@ -237,6 +237,36 @@ class AnalysisPipeline:
             document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
             return document, filing_of(session, document_id)
 
+    def tone_context(
+        self, document_id: str, run_key: str, bases: tuple[str, ...]
+    ) -> tuple[NewsDocument, list[tuple[str, str]]]:
+        """The document and this run's linked companies to score for tone (N3g).
+
+        Only links whose ``basis`` is in ``bases``, most relevant first, each with its
+        canonical name as stored now.
+        """
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            row = session.get(AnalysisRow, stable_id("ana", f"{run_key}:linking"))
+            links = sorted(
+                (
+                    output
+                    for output in (
+                        from_row(row).outputs
+                        if row is not None and row.document_id == document_id
+                        else ()
+                    )
+                    if isinstance(output, EntityLinkResult) and output.basis in bases
+                ),
+                key=lambda link: (-link.relevance, str(link.entity_id)),
+            )
+            ids = [str(link.entity_id) for link in links]
+            names = {
+                entity.entity_id: entity.canonical_name
+                for entity in session.scalars(select(EntityRow).where(EntityRow.entity_id.in_(ids)))
+            }
+            return document, [(entity, names[entity]) for entity in ids if entity in names]
+
     def novelty_context(
         self, document_id: str, run_key: str
     ) -> tuple[NewsDocument, Story, list[str], list[Story]]:

@@ -31,7 +31,7 @@ from aegis.domain.models import (
 from aegis.ingestion.repository import document_value, object_value, source_value
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import AnalysisPipeline, event_value, record
-from aegis.intelligence.signals import link_entity_ids, signals
+from aegis.intelligence.signals import is_entity_tone, link_entity_ids, signals
 from aegis.persistence.models import (
     AnalysisRow,
     DocumentMediaLinkRow,
@@ -389,10 +389,14 @@ def event(
 def intelligence_v2(
     document_id: str, request: Request, as_of: Cutoff = None
 ) -> SingleResponse[DocumentIntelligenceV2]:
-    """One document's analysis bundle, read contract v2. Sentiment is left out until the
-    N3 model exists (docs/sentiment-licences.md)."""
+    """One document's analysis bundle, read contract v2. Document-level sentiment is left
+    out (non-commercial models, docs/sentiment-licences.md); entity tone (N3g) stays."""
     bundle = intelligence(document_id, request, as_of).data
-    dropped = {a.analysis_id for a in bundle.analyses if a.analysis_type == "sentiment"}
+    dropped = {
+        a.analysis_id
+        for a in bundle.analyses
+        if a.analysis_type == "sentiment" and not is_entity_tone(a)
+    }
     analyses = tuple(a for a in bundle.analyses if a.analysis_id not in dropped)
     with repository(request).sessions() as session:
         names = {

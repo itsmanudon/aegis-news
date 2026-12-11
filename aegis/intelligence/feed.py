@@ -33,7 +33,13 @@ from aegis.intelligence import hold
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import stable_id
 from aegis.intelligence.read_models import fingerprint, pack, unpack
-from aegis.intelligence.signals import V2_ANALYSES, link_entity_ids, signals
+from aegis.intelligence.signals import (
+    V2_ANALYSES,
+    feed_kind,
+    link_entity_ids,
+    signals,
+    stored_types,
+)
 from aegis.persistence.models import (
     AnalysisRow,
     AssetMappingRow,
@@ -214,7 +220,7 @@ def read(
         select(AnalysisRow)
         .where(
             AnalysisRow.document_id.in_(ids),
-            AnalysisRow.analysis_type.in_((*kinds, "event_extraction")),
+            AnalysisRow.analysis_type.in_((*stored_types(kinds), "event_extraction")),
             AnalysisRow.available_at <= bound,
         )
         .order_by(AnalysisRow.available_at, AnalysisRow.analysis_id)
@@ -222,7 +228,7 @@ def read(
         if analysis_row.analysis_id not in current[analysis_row.document_id]:
             continue
         value = from_row(analysis_row)
-        if value.analysis_type in kinds:
+        if feed_kind(value) in kinds:
             analyses[value.document_id].append(value)
         for index, output in enumerate(value.outputs):
             if isinstance(output, EventExtractionResult):

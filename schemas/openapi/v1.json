@@ -2217,6 +2217,16 @@
             "minimum": 0.0,
             "title": "Relevance",
             "type": "integer"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedTone"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2447,6 +2457,53 @@
           "meta"
         ],
         "title": "FeedResponseV2",
+        "type": "object"
+      },
+      "FeedTone": {
+        "additionalProperties": false,
+        "description": "This company's tone in the item, from the entity tone model (N3g).\n\n``score`` is P(positive) minus P(negative), from -1 to 1; ``confidence`` is the\nchosen label's probability. ``model`` names the base it was trained from.\nAbsent when the stage is off or the company is named only in the body.",
+        "properties": {
+          "analysis_id": {
+            "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "enum": [
+              "negative",
+              "neutral",
+              "positive"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": -1.0,
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "score",
+          "confidence",
+          "model",
+          "analysis_id"
+        ],
+        "title": "FeedTone",
         "type": "object"
       },
       "FeedWithdrawal": {
@@ -7966,7 +8023,7 @@
     },
     "/api/v2/documents/{document_id}/intelligence": {
       "get": {
-        "description": "One document's analysis bundle, read contract v2. Sentiment is left out until the\nN3 model exists (docs/sentiment-licences.md).",
+        "description": "One document's analysis bundle, read contract v2. Document-level sentiment is left\nout (non-commercial models, docs/sentiment-licences.md); entity tone (N3g) stays.",
         "operationId": "intelligence_v2_api_v2_documents__document_id__intelligence_get",
         "parameters": [
           {
