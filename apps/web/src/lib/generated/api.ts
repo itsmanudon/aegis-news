@@ -696,8 +696,8 @@ export interface paths {
         };
         /**
          * Intelligence V2
-         * @description One document's analysis bundle, read contract v2. Sentiment is left out until the
-         *     N3 model exists (docs/sentiment-licences.md).
+         * @description One document's analysis bundle, read contract v2. Document-level sentiment is left
+         *     out (non-commercial models, docs/sentiment-licences.md); entity tone (N3g) stays.
          */
         get: operations["intelligence_v2_api_v2_documents__document_id__intelligence_get"];
         put?: never;
@@ -1542,6 +1542,7 @@ export interface components {
             novelty?: number | null;
             /** Relevance */
             relevance: number;
+            sentiment?: components["schemas"]["FeedTone"] | null;
         };
         /** FeedManifest */
         FeedManifest: {
@@ -1632,6 +1633,29 @@ export interface components {
             pagination: components["schemas"]["CursorPagination"];
             /** Resume Cursor */
             resume_cursor: string;
+        };
+        /**
+         * FeedTone
+         * @description This company's tone in the item, from the entity tone model (N3g).
+         *
+         *     ``score`` is P(positive) minus P(negative), from -1 to 1; ``confidence`` is the
+         *     chosen label's probability. ``model`` names the base it was trained from.
+         *     Absent when the stage is off or the company is named only in the body.
+         */
+        FeedTone: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "negative" | "neutral" | "positive";
+            /** Model */
+            model: string;
+            /** Score */
+            score: number;
         };
         /**
          * FeedWithdrawal
