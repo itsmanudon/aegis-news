@@ -42,6 +42,9 @@ data/*
 !data/samples/
 !data/samples/README.md
 !data/instruments/
+# The full Indian seed is generated (scripts/india_instruments.py); only the sample is kept.
+data/instruments/india.json
+!data/feeds/
 ml/datasets/*
 !ml/datasets/README.md
 !ml/datasets/gold/
