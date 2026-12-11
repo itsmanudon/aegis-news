@@ -67,9 +67,11 @@ class FeedSpec(BaseModel):
     # Case-insensitive substrings: an item whose headline or exchange category contains
     # one is not kept (mutual fund NAV notices, for example). Counted as excluded.
     exclude: tuple[str, ...] = ()
-    # False when the feed's item times cannot be read reliably (NSE corporate actions
-    # look like a 12-hour clock without AM/PM): published_at stays unknown and the
-    # exchange's own text is kept in the filing's exchange_time.
+    # False when the feed's item times cannot be read reliably. NSE corporate actions
+    # stamp every item with the feed's build hour on a 12-hour clock and the month in
+    # the minutes field ("06:12:08" for an 18:01 build in December; N1a,
+    # docs/india-sources.md): published_at stays unknown and the exchange's own text is
+    # kept in the filing's exchange_time.
     trust_times: bool = True
     note: str = ""
 
