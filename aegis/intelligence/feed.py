@@ -22,6 +22,7 @@ from aegis.contracts.feed import (
     FeedEvent,
     FeedInstrument,
     FeedItem,
+    FeedItemV2,
     FeedManifest,
     FeedWithdrawal,
 )
@@ -32,6 +33,7 @@ from aegis.intelligence import hold
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import stable_id
 from aegis.intelligence.read_models import fingerprint, pack, unpack
+from aegis.intelligence.signals import V2_ANALYSES, link_entity_ids, signals
 from aegis.persistence.models import (
     AnalysisRow,
     AssetMappingRow,
@@ -115,6 +117,7 @@ def read(
     limit: int,
     listing: dict[str, str] | None = None,
     since: datetime | None = None,
+    kinds: tuple[str, ...] = FEED_ANALYSES,
 ) -> tuple[list[FeedItem], bool, Position]:
     """Up to ``limit`` bundles after ``after``, whether more exist, and where to resume.
 
@@ -123,6 +126,9 @@ def read(
 
     With ``listing`` given, even empty, only documents linked to an instrument are
     returned; its keys (scheme, venue, identifier) narrow which instrument.
+
+    ``kinds`` are the analysis types a bundle carries (v1: FEED_ANALYSES; v2:
+    signals.V2_ANALYSES).
     """
     query = (
         select(DocumentRow, IngestionRow.source_url)
@@ -208,7 +214,7 @@ def read(
         select(AnalysisRow)
         .where(
             AnalysisRow.document_id.in_(ids),
-            AnalysisRow.analysis_type.in_((*FEED_ANALYSES, "event_extraction")),
+            AnalysisRow.analysis_type.in_((*kinds, "event_extraction")),
             AnalysisRow.available_at <= bound,
         )
         .order_by(AnalysisRow.available_at, AnalysisRow.analysis_id)
@@ -216,7 +222,7 @@ def read(
         if analysis_row.analysis_id not in current[analysis_row.document_id]:
             continue
         value = from_row(analysis_row)
-        if value.analysis_type in FEED_ANALYSES:
+        if value.analysis_type in kinds:
             analyses[value.document_id].append(value)
         for index, output in enumerate(value.outputs):
             if isinstance(output, EventExtractionResult):
@@ -348,3 +354,45 @@ def read(
             )
         )
     return items, more, resume
+
+
+def entity_names(session: Session, entity_ids: set[str]) -> dict[str, str]:
+    if not entity_ids:
+        return {}
+    return {
+        row.entity_id: row.canonical_name
+        for row in session.scalars(select(EntityRow).where(EntityRow.entity_id.in_(entity_ids)))
+    }
+
+
+def read_v2(
+    session: Session,
+    after: Position,
+    bound: datetime,
+    limit: int,
+    listing: dict[str, str] | None = None,
+    since: datetime | None = None,
+) -> tuple[list[FeedItemV2], bool, Position]:
+    """Read contract v2: the same documents, order and positions as ``read``, so a v1
+    cursor resumes a v2 sync, with v2's analyses and typed fields."""
+    items, more, resume = read(session, after, bound, limit, listing, since, V2_ANALYSES)
+    names = entity_names(session, link_entity_ids(a for i in items for a in i.analyses))
+    upgraded = []
+    for item in items:
+        links, india_event, novelty = signals(item.analyses, names)
+        upgraded.append(
+            FeedItemV2(
+                document=item.document,
+                source=item.source,
+                analyses=item.analyses,
+                entities=item.entities,
+                instruments=item.instruments,
+                events=item.events,
+                links=links,
+                india_event=india_event,
+                novelty=novelty,
+                manifests=item.manifests,
+                withdrawal=item.withdrawal,
+            )
+        )
+    return upgraded, more, resume

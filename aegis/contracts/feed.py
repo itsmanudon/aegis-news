@@ -18,7 +18,14 @@ from aegis.domain.ids import (
     NewsEventId,
     SourceId,
 )
-from aegis.domain.models import AnalysisResult, Confidence, NonEmpty, Sha256, Source
+from aegis.domain.models import (
+    AnalysisResult,
+    Confidence,
+    IndiaEventLabel,
+    NonEmpty,
+    Sha256,
+    Source,
+)
 
 
 class FeedDocument(Contract):
@@ -113,6 +120,77 @@ class FeedKeysResponse(Contract):
 
 class FeedResponse(Contract):
     data: tuple[FeedItem, ...]
+    as_of: AwareDatetime
+    pagination: CursorPagination
+    resume_cursor: str = Field(min_length=1)
+    meta: ResponseMeta
+
+
+# Read contract v2 (N3d, 12 Dec 2026): typed company links, the India event type and
+# novelty, and no sentiment until the N3 model exists. docs/feed.md, "Contract v2".
+
+
+class FeedLink(Contract):
+    """One company the document is about, from the ``entity_link`` analysis.
+
+    ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75
+    and above for "about this company". ``novelty`` is this company's novelty for the
+    story (100 for the first story, halving with each earlier one), when scored.
+    """
+
+    entity_id: EntityId
+    canonical_name: NonEmpty | None
+    isin: str | None = Field(default=None, pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+    relevance: int = Field(ge=0, le=100)
+    basis: Literal["filing", "headline", "body"]
+    method: Literal["scrip_code", "company_name", "symbol", "headline_name", "resolution"]
+    mentions: int = Field(ge=0)
+    novelty: int | None = Field(default=None, ge=0, le=100)
+    earlier: int | None = Field(default=None, ge=0)
+    analysis_id: AnalysisId
+
+
+class FeedIndiaEvent(Contract):
+    """The document's event type from India taxonomy v2 (docs/event-taxonomy.md)."""
+
+    label: IndiaEventLabel
+    confidence: Confidence
+    rule: Literal["exchange_feed", "exchange_category", "keywords"]
+    category: str | None = Field(default=None, max_length=512)
+    analysis_id: AnalysisId
+
+
+class FeedNovelty(Contract):
+    """The document's near-duplicate cluster and novelty (docs/event-taxonomy.md)."""
+
+    cluster_id: DocumentId
+    duplicate_of: DocumentId | None = None
+    similarity: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    earlier: int = Field(ge=0)
+    novelty: int = Field(ge=0, le=100)
+    analysis_id: AnalysisId
+
+
+class FeedItemV2(Contract):
+    """A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and
+    ``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses
+    are in ``analyses`` too, so a consumer can check them against the signed manifest."""
+
+    document: FeedDocument
+    source: Source
+    analyses: tuple[AnalysisResult, ...]
+    entities: tuple[FeedEntity, ...]
+    instruments: tuple[FeedInstrument, ...]
+    events: tuple[FeedEvent, ...]
+    links: tuple[FeedLink, ...]
+    india_event: FeedIndiaEvent | None
+    novelty: FeedNovelty | None
+    manifests: tuple[FeedManifest, ...]
+    withdrawal: FeedWithdrawal | None = None
+
+
+class FeedResponseV2(Contract):
+    data: tuple[FeedItemV2, ...]
     as_of: AwareDatetime
     pagination: CursorPagination
     resume_cursor: str = Field(min_length=1)

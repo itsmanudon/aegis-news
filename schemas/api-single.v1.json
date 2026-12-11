@@ -100,8 +100,11 @@
       "additionalProperties": false,
       "properties": {
         "api_version": {
-          "const": "v1",
           "default": "v1",
+          "enum": [
+            "v1",
+            "v2"
+          ],
           "title": "Api Version",
           "type": "string"
         },
