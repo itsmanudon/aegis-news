@@ -45,6 +45,10 @@ data/*
 # The full Indian seed is generated (scripts/india_instruments.py); only the sample is kept.
 data/instruments/india.json
 !data/feeds/
+# The Indian test set: only the empty template; filled sheets stay in ~/aegis-data (N4).
+!data/evaluation/
+data/evaluation/*
+!data/evaluation/gold_india_template.csv
 ml/datasets/*
 !ml/datasets/README.md
 !ml/datasets/gold/
