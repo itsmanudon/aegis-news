@@ -12,7 +12,14 @@ from aegis.intelligence.interfaces import (
     TopicClassifier,
 )
 from aegis.intelligence.local_runtime import LocalRuntime
-from aegis.intelligence.providers import Embeddings, Entities, Events, Sentiment, Topics
+from aegis.intelligence.providers import (
+    DisabledSentiment,
+    Embeddings,
+    Entities,
+    Events,
+    Sentiment,
+    Topics,
+)
 from aegis.intelligence.resolution import Resolver
 from aegis.intelligence.runtime import BaselineRuntime, Runtime
 
@@ -28,9 +35,16 @@ class IntelligenceEngine:
 
 
 def build_engine(
-    resource_profile: str | Profile = "light", runtime: Runtime | None = None
+    resource_profile: str | Profile = "light",
+    runtime: Runtime | None = None,
+    sentiment_enabled: bool = False,
 ) -> IntelligenceEngine:
+    """``sentiment_enabled`` turns on a downloaded sentiment model. It is off by default:
+    the light and full profiles' model is non-commercial (N3a), so their sentiment stage
+    raises StageDisabled until N3 replaces it. The offline lexicon is Aegis's own and runs
+    either way."""
     specs = profile(resource_profile) if isinstance(resource_profile, str) else resource_profile
+    sentiment_off = specs.sentiment.backend != "baseline" and not sentiment_enabled
     local = runtime or LocalRuntime()
     baseline = BaselineRuntime()
 
@@ -40,7 +54,9 @@ def build_engine(
     return IntelligenceEngine(
         entities=Entities(specs.ner, backend(specs.ner.backend)),
         topics=Topics(specs.topic, backend(specs.topic.backend)),
-        sentiment=Sentiment(specs.sentiment, backend(specs.sentiment.backend)),
+        sentiment=DisabledSentiment(specs.sentiment)
+        if sentiment_off
+        else Sentiment(specs.sentiment, backend(specs.sentiment.backend)),
         embeddings=Embeddings(specs.embedding, backend(specs.embedding.backend)),
         resolver=Resolver(),
         events=Events(specs.event, backend(specs.event.backend)),

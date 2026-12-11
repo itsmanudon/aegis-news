@@ -4,6 +4,20 @@ Checked 11 December 2026. This page records what each licence allows. It is not 
 advice, and the owner makes the decision. Nothing was downloaded, trained or run for this
 check.
 
+## Decision (12 Dec 2026, board N3a)
+
+The owner treats Aegis's use as **commercial**. `ProsusAI/finbert` is replaced, and so is
+any model whose licence or base model is non-commercial. Until the N3 model exists:
+
+- Sentiment is **off** in the `light` and `full` profiles (`AEGIS_AI_SENTIMENT_ENABLED`,
+  default false). The stage and the pin stay in `aegis/intelligence/config.py`; the
+  worker reports `analyze_sentiment` as `disabled` and signs no sentiment analysis.
+  `python -m aegis.intelligence.models --download` no longer fetches the model unless
+  `--with-sentiment` is given.
+- The `offline` lexicon is Aegis's own and still runs (the public showcase uses it).
+- Read contract v2 carries no sentiment (`docs/feed.md`).
+- Candidate replacement bases: `docs/sentiment-candidates.md`.
+
 ## Summary
 
 | | Licence on record | Commercial use | Redistribution | Catch |

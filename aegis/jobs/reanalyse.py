@@ -45,7 +45,7 @@ async def reanalyse(settings: Settings, document_ids: list[str]) -> dict[str, st
         try:
             worker = IntelligenceActivities(
                 service,
-                build_engine(settings.ai_profile),
+                build_engine(settings.ai_profile, sentiment_enabled=settings.ai_sentiment_enabled),
                 AnalysisPipeline(
                     service.repository,
                     ProvenanceService(

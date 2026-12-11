@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     # Fail a document's workflow when a model is missing or returns an invalid prediction,
     # instead of signing it without that analysis. The daily job always turns it on.
     ai_strict: bool = False
+    # Downloaded sentiment models (light and full profiles). Off pending N3: their model,
+    # ProsusAI/finbert, is non-commercial and Aegis's use is commercial (board N3a, 12 Dec
+    # 2026). The stage is kept, returns "disabled", and signs no sentiment analysis. The
+    # offline lexicon is unaffected. docs/sentiment-licences.md.
+    ai_sentiment_enabled: bool = False
     newsdata_api_key: SecretStr = SecretStr("")
     gnews_api_key: SecretStr = SecretStr("")
     newsapi_api_key: SecretStr = SecretStr("")

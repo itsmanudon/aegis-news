@@ -107,6 +107,8 @@ The job always turns off the encrypted provenance archive
 The signed manifest does not depend on it.
 
 It also needs `AEGIS_DATABASE_URL`, the `AEGIS_S3_*` settings and `AEGIS_AI_PROFILE`
+(with `light` or `full`, sentiment stays off unless `AEGIS_AI_SENTIMENT_ENABLED` is set;
+it is off pending N3, see `docs/sentiment-licences.md`)
 (`offline` for now). Run `alembic upgrade head` before the first run. The job does not
 migrate.
 

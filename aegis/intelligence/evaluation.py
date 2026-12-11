@@ -21,7 +21,7 @@ from aegis.domain.models import (
 )
 from aegis.entities.spans import span_matches
 from aegis.intelligence.engine import IntelligenceEngine, build_engine
-from aegis.intelligence.errors import NoPredictions
+from aegis.intelligence.errors import NoPredictions, StageDisabled
 from aegis.intelligence.extensions import EventClassifier
 from aegis.intelligence.resolution import Resolver
 from aegis.intelligence.taxonomy import EVENTS, TOPICS
@@ -115,6 +115,7 @@ async def evaluate(
     analyses: list[dict[str, Any]] = []
     no_predictions: list[dict[str, str]] = []
     resolution_correct, resolution_top_k, mention_count = 0, 0, 0
+    sentiment_off = False
 
     def record(result: AnalysisResult, document: NewsDocument) -> None:
         analyses.append(
@@ -152,11 +153,15 @@ async def evaluate(
         except NoPredictions:
             no_predictions.append({"document_id": document.document_id, "task": "ner"})
         topic = await engine.topics.classify(document)
-        sentiment = await engine.sentiment.analyze(document)
         topics.append(str(topic.outputs[0].model_dump()["label"]))
-        sentiments.append(str(sentiment.outputs[0].model_dump()["label"]))
         record(topic, document)
-        record(sentiment, document)
+        try:
+            sentiment = await engine.sentiment.analyze(document)
+        except StageDisabled:
+            sentiment_off = True
+        else:
+            sentiments.append(str(sentiment.outputs[0].model_dump()["label"]))
+            record(sentiment, document)
         mentions = tuple(
             EntityMention(
                 mention_id="mention_"
@@ -217,7 +222,9 @@ async def evaluate(
         "metrics": {
             "ner": span_metrics(gold_spans, predicted_spans),
             "topic": classification_metrics([r.topic for r in records], topics),
-            "sentiment": classification_metrics([r.sentiment for r in records], sentiments),
+            "sentiment": {"disabled": True}
+            if sentiment_off
+            else classification_metrics([r.sentiment for r in records], sentiments),
             "event": classification_metrics([r.event for r in records], events),
             "resolution": {
                 "mentions": mention_count,
