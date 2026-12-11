@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Synthetic Markets</title>
+<link>https://markets.example.in/</link>
+<description>Synthetic publisher feed for tests</description>
+<item>
+<title><![CDATA[Atlas Motors shares jump 6% after &amp; strong December sales]]></title>
+<link>https://markets.example.in/news/atlas-motors-december-sales-101.cms</link>
+<guid isPermaLink="false">101</guid>
+<description><![CDATA[<p><img src="https://img.example.in/1.jpg"/>Atlas Motors reported a 14% rise in December volumes, led by utility vehicles.</p>]]></description>
+<pubDate>Thu, 10 Dec 2026 18:45:00 +0530</pubDate>
+<category>Markets</category>
+<category>Stocks</category>
+</item>
+<item>
+<title>Sensex ends flat as metals offset banks</title>
+<link>https://markets.example.in/news/sensex-flat-102.cms</link>
+<guid isPermaLink="false">102</guid>
+<description>Benchmark indices closed little changed.</description>
+<pubDate>2026-12-10T10:15:00Z</pubDate>
+</item>
+<item>
+<title>   </title>
+<link>https://markets.example.in/news/blank-103.cms</link>
+<guid>103</guid>
+<pubDate>Thu, 10 Dec 2026 09:00:00 +0530</pubDate>
+</item>
+</channel>
+</rss>

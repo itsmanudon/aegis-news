@@ -1,0 +1,122 @@
+{
+  "user_agent": "AegisNews/0.1 (feed reader; headlines and exchange filings only; research use)",
+  "feeds": [
+    {
+      "id": "nse-announcements",
+      "provider": "nse_filings",
+      "kind": "announcements",
+      "url": "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+      "label": "NSE Announcements",
+      "publisher": "National Stock Exchange of India",
+      "publisher_url": "https://www.nseindia.com",
+      "exclude": [
+        "Declaration of NAV"
+      ],
+      "note": "Listed at nseindia.com/rss-feed. Plain requests accepted (11 Dec 2026); nsearchives robots.txt is 404 (no rules). Sends ETag and Last-Modified."
+    },
+    {
+      "id": "nse-financial-results",
+      "provider": "nse_filings",
+      "kind": "financial_results",
+      "url": "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml",
+      "label": "NSE Financial Results",
+      "publisher": "National Stock Exchange of India",
+      "publisher_url": "https://www.nseindia.com",
+      "note": "Items link to NSE's results listing page, not to the filing, so identity is a hash of the item."
+    },
+    {
+      "id": "nse-board-meetings",
+      "provider": "nse_filings",
+      "kind": "board_meetings",
+      "url": "https://nsearchives.nseindia.com/content/RSS/Board_Meetings.xml",
+      "label": "NSE Board Meetings",
+      "publisher": "National Stock Exchange of India",
+      "publisher_url": "https://www.nseindia.com"
+    },
+    {
+      "id": "nse-corporate-actions",
+      "provider": "nse_filings",
+      "kind": "corporate_actions",
+      "url": "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml",
+      "label": "NSE Corporate Actions",
+      "publisher": "National Stock Exchange of India",
+      "publisher_url": "https://www.nseindia.com",
+      "trust_times": false,
+      "note": "Items link to NSE's corporate actions listing page; identity is a hash of the item. Item times look like a 12-hour clock without AM/PM: the probe at 14:57 IST showed 12:12:12 and the live run at 15:20 IST showed 03:12:12 for the same two items. published_at is left unknown; the raw text is kept in the filing's exchange_time."
+    },
+    {
+      "id": "nse-insider-trading",
+      "provider": "nse_filings",
+      "kind": "insider_trading",
+      "url": "https://nsearchives.nseindia.com/content/RSS/Insider_Trading.xml",
+      "label": "NSE Insider Trading",
+      "publisher": "National Stock Exchange of India",
+      "publisher_url": "https://www.nseindia.com"
+    },
+    {
+      "id": "bse-announcements",
+      "provider": "bse_filings",
+      "kind": "bse_announcements",
+      "url": "https://www.bseindia.com/data/xml/announcements.xml",
+      "label": "BSE Announcements",
+      "publisher": "BSE",
+      "publisher_url": "https://www.bseindia.com",
+      "exclude": [
+        "NAV as on"
+      ],
+      "note": "Plain requests accepted (11 Dec 2026). About 2.3 MB and 7,000 items; items carry the scrip code but no category. No ETag or Last-Modified (Cache-Control max-age=60). robots.txt answers with the HTML home page (no rules)."
+    },
+    {
+      "id": "et-markets",
+      "provider": "rss",
+      "kind": "headlines",
+      "url": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
+      "label": "Economic Times Markets",
+      "publisher": "The Economic Times",
+      "publisher_url": "https://economictimes.indiatimes.com",
+      "note": "robots.txt allows the feed (disallows only /*rssarticleshow*). Times Group terms allow personal, non-commercial use; the RSS-specific terms page was not read."
+    },
+    {
+      "id": "moneycontrol-markets",
+      "provider": "rss",
+      "kind": "headlines",
+      "url": "https://www.moneycontrol.com/rss/marketreports.xml",
+      "label": "Moneycontrol Market Reports",
+      "publisher": "Moneycontrol",
+      "publisher_url": "https://www.moneycontrol.com",
+      "enabled": false,
+      "note": "robots.txt allows /rss/ for all agents (it blocks only named AI crawlers). Terms page not read. Off: the live run of 11 Dec 2026 found the feed stale (4 items, the newest from 23 Apr 2024). Find a current Moneycontrol feed before enabling."
+    },
+    {
+      "id": "business-standard-markets",
+      "provider": "rss",
+      "kind": "headlines",
+      "url": "https://www.business-standard.com/rss/markets-106.rss",
+      "label": "Business Standard Markets",
+      "publisher": "Business Standard",
+      "publisher_url": "https://www.business-standard.com",
+      "note": "robots.txt allows the feed. Terms page not read."
+    },
+    {
+      "id": "businessline-markets",
+      "provider": "rss",
+      "kind": "headlines",
+      "url": "https://www.thehindubusinessline.com/markets/feeder/default.rss",
+      "label": "BusinessLine Markets",
+      "publisher": "The Hindu BusinessLine",
+      "publisher_url": "https://www.thehindubusinessline.com",
+      "note": "robots.txt allows the feed. Terms page not read."
+    },
+    {
+      "id": "mint-markets",
+      "provider": "rss",
+      "kind": "headlines",
+      "url": "https://www.livemint.com/rss/markets",
+      "label": "Mint Markets",
+      "publisher": "Mint",
+      "publisher_url": "https://www.livemint.com",
+      "enabled": false,
+      "note": "Left out: a summary of the HT Media terms says they cover Mint's RSS feeds and prohibit automated crawling. robots.txt allows the feed. Enable only after the owner reads the terms."
+    }
+  ]
+}

@@ -56,6 +56,20 @@ searches return is stored once. A search only fetches candidates; a document lin
 company only when entity extraction and the resolver say so. A query of nine names
 returns ten articles, so a busy name (Apple) can take most of a query's articles.
 
+## Indian sources (off by default)
+
+With `AEGIS_JOB_INDIA_ENABLED=true` the job also polls the Indian feeds after the
+providers and company searches: NSE and BSE filings and Indian business RSS headlines,
+each enabled feed in `AEGIS_JOB_INDIA_FEED_FILE` once, keeping at most
+`AEGIS_JOB_INDIA_LIMIT` items per feed. They need no key and no budget; a feed that
+answers 403 or 429 stops its provider for the run and the day. See
+[india-sources.md](india-sources.md).
+
+    python -m aegis.jobs.daily --india-only
+
+polls only the Indian feeds (it turns them on for that run) and skips the providers. Its
+report's `india_run` holds one outcome per provider and one entry per feed.
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -66,6 +80,10 @@ returns ten articles, so a busy name (Apple) can take most of a query's articles
 | `AEGIS_JOB_COUNTRY` | none | `in` or `us` |
 | `AEGIS_JOB_COMPANY_FILE` | none | Seed file whose companies are searched by name, e.g. `data/instruments/stockviz.json` |
 | `AEGIS_JOB_COMPANY_REQUESTS` | `0` | NewsData.io requests for company searches per run, 0 to 50. 0 turns them off |
+| `AEGIS_JOB_INDIA_ENABLED` | `false` | Poll the Indian feeds too (N1) |
+| `AEGIS_JOB_INDIA_PROVIDERS` | `["nse_filings","bse_filings","rss"]` | Which feed collectors run |
+| `AEGIS_JOB_INDIA_FEED_FILE` | `data/feeds/india.json` | The feeds; nothing else is requested |
+| `AEGIS_JOB_INDIA_LIMIT` | `50` | Items kept per feed per run, 1 to 1000 |
 | `AEGIS_JOB_TIMEOUT_SECONDS` | `1200` | How long to wait for the workflows |
 | `AEGIS_TEMPORAL_CLI_PATH` | `temporal` | The CLI to start |
 | `AEGIS_PROVENANCE_SIGNING_KEY` | none | Ed25519 private key as PEM. When set, the job writes it to a private temporary directory for the run |

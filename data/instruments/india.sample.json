@@ -1,0 +1,1374 @@
+[
+  {
+    "name": "20 Microns Limited",
+    "aliases": [
+      "20 MICRONS LTD.",
+      "20 Microns"
+    ],
+    "listings": [
+      {
+        "identifier": "20MICRONS",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "533022",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE144J01027"
+      }
+    ]
+  },
+  {
+    "name": "21st Century Management Services Limited",
+    "aliases": [
+      "TWENTYFIRST CENTURY MANAGEMENT",
+      "21st Century Management Services"
+    ],
+    "listings": [
+      {
+        "identifier": "21STCENMGM",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "526921",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE253B01015"
+      }
+    ]
+  },
+  {
+    "name": "360 ONE WAM LIMITED",
+    "aliases": [
+      "360 ONE WAM"
+    ],
+    "listings": [
+      {
+        "identifier": "360ONE",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "542772",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE466L01038"
+      }
+    ]
+  },
+  {
+    "name": "3B Blackbio Dx Limited",
+    "aliases": [
+      "3B Blackbio Dx"
+    ],
+    "listings": [
+      {
+        "identifier": "3BBLACKBIO",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532067",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE994E01018"
+      }
+    ]
+  },
+  {
+    "name": "3B FILMS LIMITED",
+    "aliases": [
+      "3B FILMS"
+    ],
+    "listings": [
+      {
+        "identifier": "544412",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0TE101010"
+      }
+    ]
+  },
+  {
+    "name": "3C IT Solutions and Telecoms (",
+    "aliases": [],
+    "listings": [
+      {
+        "identifier": "544190",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0R7D01018"
+      }
+    ]
+  },
+  {
+    "name": "3i Infotech Limited",
+    "aliases": [
+      "3I INFOTECH LTD.",
+      "3i Infotech"
+    ],
+    "listings": [
+      {
+        "identifier": "3IINFOLTD",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532628",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE748C01038"
+      }
+    ]
+  },
+  {
+    "name": "3M India Limited",
+    "aliases": [
+      "3M INDIA LTD.",
+      "3M India"
+    ],
+    "listings": [
+      {
+        "identifier": "3MINDIA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "523395",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE470A01017"
+      }
+    ]
+  },
+  {
+    "name": "3P Land Holdings Limited",
+    "aliases": [
+      "3P Land Holdings"
+    ],
+    "listings": [
+      {
+        "identifier": "3PLAND",
+        "venue": "XNSE"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE105C01023"
+      }
+    ]
+  },
+  {
+    "name": "5Paisa Capital Limited",
+    "aliases": [
+      "5Paisa Capital"
+    ],
+    "listings": [
+      {
+        "identifier": "5PAISA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "540776",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE618L01018"
+      }
+    ]
+  },
+  {
+    "name": "63 moons technologies limited",
+    "aliases": [
+      "63 moons technologies"
+    ],
+    "listings": [
+      {
+        "identifier": "63MOONS",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "526881",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE111B01023"
+      }
+    ]
+  },
+  {
+    "name": "7NR Retail Limited",
+    "aliases": [
+      "7NR Retail"
+    ],
+    "listings": [
+      {
+        "identifier": "540615",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE413X01035"
+      }
+    ]
+  },
+  {
+    "name": "7SEAS ENTERTAINMENT LIMITED",
+    "aliases": [
+      "7SEAS ENTERTAINMENT"
+    ],
+    "listings": [
+      {
+        "identifier": "540874",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE454F01010"
+      }
+    ]
+  },
+  {
+    "name": "A-1 LIMITED",
+    "aliases": [
+      "A-1"
+    ],
+    "listings": [
+      {
+        "identifier": "542012",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE911Z01025"
+      }
+    ]
+  },
+  {
+    "name": "A B Infrabuild Limited",
+    "aliases": [
+      "A B Infrabuild"
+    ],
+    "listings": [
+      {
+        "identifier": "ABINFRA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "544281",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE00YB01025"
+      }
+    ]
+  },
+  {
+    "name": "A.F. ENTERPRISES LTD",
+    "aliases": [
+      "A.F. ENTERPRISES"
+    ],
+    "listings": [
+      {
+        "identifier": "538351",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE663P01015"
+      }
+    ]
+  },
+  {
+    "name": "A-One Steels India Limited",
+    "aliases": [
+      "A-One Steels India"
+    ],
+    "listings": [
+      {
+        "identifier": "AONESTEELS",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "544952",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0OTC01025"
+      }
+    ]
+  },
+  {
+    "name": "A2Z Infra Engineering Limited",
+    "aliases": [
+      "A2Z Infra Engineering"
+    ],
+    "listings": [
+      {
+        "identifier": "A2ZINFRA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "533292",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE619I01012"
+      }
+    ]
+  },
+  {
+    "name": "AAA Technologies Limited",
+    "aliases": [
+      "AAA Technologies"
+    ],
+    "listings": [
+      {
+        "identifier": "AAATECH",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "543671",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0D0U01013"
+      }
+    ]
+  },
+  {
+    "name": "Aadhar Housing Finance Limited",
+    "aliases": [
+      "Aadhar Housing Finance"
+    ],
+    "listings": [
+      {
+        "identifier": "AADHARHFC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "544176",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE883F01010"
+      }
+    ]
+  },
+  {
+    "name": "Asian Paints",
+    "aliases": [
+      "Asian Paints Limited",
+      "ASIAN PAINTS LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "ASIANPAINT",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500820",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE021A01026"
+      }
+    ]
+  },
+  {
+    "name": "Avenue Supermarts Limited",
+    "aliases": [
+      "Avenue Supermarts",
+      "DMart"
+    ],
+    "listings": [
+      {
+        "identifier": "DMART",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "540376",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE192R01011"
+      }
+    ]
+  },
+  {
+    "name": "Axis Bank",
+    "aliases": [
+      "Axis Bank Limited",
+      "AXIS BANK LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "AXISBANK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532215",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE238A01034"
+      }
+    ]
+  },
+  {
+    "name": "Bajaj Finance",
+    "aliases": [
+      "Bajaj Finance Limited"
+    ],
+    "listings": [
+      {
+        "identifier": "BAJFINANCE",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500034",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE296A01032"
+      }
+    ]
+  },
+  {
+    "name": "Bank of Baroda",
+    "aliases": [
+      "BoB"
+    ],
+    "listings": [
+      {
+        "identifier": "BANKBARODA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532134",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE028A01039"
+      }
+    ]
+  },
+  {
+    "name": "Bharat Electronics",
+    "aliases": [
+      "Bharat Electronics Limited",
+      "BHARAT ELECTRONICS LTD.",
+      "BEL"
+    ],
+    "listings": [
+      {
+        "identifier": "BEL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500049",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE263A01024"
+      }
+    ]
+  },
+  {
+    "name": "Bharat Petroleum",
+    "aliases": [
+      "Bharat Petroleum Corporation Limited",
+      "BHARAT PETROLEUM CORPORATION L",
+      "Bharat Petroleum Corporation",
+      "BPCL"
+    ],
+    "listings": [
+      {
+        "identifier": "BPCL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500547",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE029A01011"
+      }
+    ]
+  },
+  {
+    "name": "Bharti Airtel",
+    "aliases": [
+      "Bharti Airtel Limited",
+      "BHARTI AIRTEL LTD.",
+      "Airtel"
+    ],
+    "listings": [
+      {
+        "identifier": "BHARTIARTL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532454",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE397D01024"
+      }
+    ]
+  },
+  {
+    "name": "Cipla",
+    "aliases": [
+      "Cipla Limited",
+      "CIPLA LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "CIPLA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500087",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE059A01026"
+      }
+    ]
+  },
+  {
+    "name": "Coal India",
+    "aliases": [
+      "Coal India Limited",
+      "COAL INDIA LTD.",
+      "CIL"
+    ],
+    "listings": [
+      {
+        "identifier": "COALINDIA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "533278",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE522F01014"
+      }
+    ]
+  },
+  {
+    "name": "Dr. Reddy's Laboratories",
+    "aliases": [
+      "Dr. Reddy's Laboratories Limited",
+      "DR.REDDYS LABORATORIES LTD.",
+      "DR.REDDYS LABORATORIES",
+      "Dr Reddy's",
+      "Dr Reddys"
+    ],
+    "listings": [
+      {
+        "identifier": "DRREDDY",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500124",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE089A01031"
+      }
+    ]
+  },
+  {
+    "name": "Eicher Motors",
+    "aliases": [
+      "Eicher Motors Limited",
+      "EICHER MOTORS LTD.",
+      "Eicher",
+      "Royal Enfield"
+    ],
+    "listings": [
+      {
+        "identifier": "EICHERMOT",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "505200",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE066A01021"
+      }
+    ]
+  },
+  {
+    "name": "Eternal Limited",
+    "aliases": [
+      "ETERNAL",
+      "Zomato"
+    ],
+    "listings": [
+      {
+        "identifier": "ETERNAL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "543320",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE758T01015"
+      }
+    ]
+  },
+  {
+    "name": "FSN E-Commerce Ventures Limited",
+    "aliases": [
+      "FSN E-Commerce Ventures Limite",
+      "FSN E-Commerce Ventures",
+      "Nykaa"
+    ],
+    "listings": [
+      {
+        "identifier": "NYKAA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "543384",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE388Y01029"
+      }
+    ]
+  },
+  {
+    "name": "HCL Technologies",
+    "aliases": [
+      "HCL Technologies Limited",
+      "HCL TECHNOLOGIES LTD.",
+      "HCL Tech",
+      "HCLTech"
+    ],
+    "listings": [
+      {
+        "identifier": "HCLTECH",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532281",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE860A01027"
+      }
+    ]
+  },
+  {
+    "name": "HDFC Bank",
+    "aliases": [
+      "HDFC Bank Limited",
+      "HDFC BANK LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "HDFCBANK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500180",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE040A01034"
+      }
+    ]
+  },
+  {
+    "name": "Hero MotoCorp",
+    "aliases": [
+      "Hero MotoCorp Limited",
+      "HERO MOTOCORP LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "HEROMOTOCO",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500182",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE158A01026"
+      }
+    ]
+  },
+  {
+    "name": "Hindustan Aeronautics Limited",
+    "aliases": [
+      "Hindustan Aeronautics",
+      "HAL"
+    ],
+    "listings": [
+      {
+        "identifier": "HAL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "541154",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE066F01020"
+      }
+    ]
+  },
+  {
+    "name": "Hindustan Unilever",
+    "aliases": [
+      "Hindustan Unilever Limited",
+      "HINDUSTAN UNILEVER LTD.",
+      "HUL"
+    ],
+    "listings": [
+      {
+        "identifier": "HINDUNILVR",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500696",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE030A01027"
+      }
+    ]
+  },
+  {
+    "name": "ICICI Bank",
+    "aliases": [
+      "ICICI Bank Limited",
+      "ICICI BANK LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "ICICIBANK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532174",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE090A01021"
+      }
+    ]
+  },
+  {
+    "name": "Indian Oil Corporation Limited",
+    "aliases": [
+      "INDIAN OIL CORPORATION LTD.",
+      "Indian Oil Corporation",
+      "IOC",
+      "IndianOil",
+      "Indian Oil"
+    ],
+    "listings": [
+      {
+        "identifier": "IOC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "530965",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE242A01010"
+      }
+    ]
+  },
+  {
+    "name": "Indian Railway Catering And Tourism Corporation Limited",
+    "aliases": [
+      "Indian Railway Catering and To",
+      "Indian Railway Catering And Tourism Corporation",
+      "IRCTC"
+    ],
+    "listings": [
+      {
+        "identifier": "IRCTC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "542830",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE335Y01020"
+      }
+    ]
+  },
+  {
+    "name": "IndusInd Bank",
+    "aliases": [
+      "IndusInd Bank Limited",
+      "INDUSIND BANK LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "INDUSINDBK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532187",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE095A01012"
+      }
+    ]
+  },
+  {
+    "name": "Info Edge (India) Limited",
+    "aliases": [
+      "INFO EDGE (INDIA) LTD.",
+      "Info Edge (India)",
+      "Info Edge",
+      "Naukri"
+    ],
+    "listings": [
+      {
+        "identifier": "NAUKRI",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532777",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE663F01032"
+      }
+    ]
+  },
+  {
+    "name": "Infosys",
+    "aliases": [
+      "Infosys Limited",
+      "INFOSYS LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "INFY",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500209",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE009A01021"
+      }
+    ]
+  },
+  {
+    "name": "ITC",
+    "aliases": [
+      "ITC Limited",
+      "ITC LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "ITC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500875",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE154A01025"
+      }
+    ]
+  },
+  {
+    "name": "JSW Steel",
+    "aliases": [
+      "JSW Steel Limited",
+      "JSW STEEL LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "JSWSTEEL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500228",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE019A01038"
+      }
+    ]
+  },
+  {
+    "name": "Kotak Mahindra Bank",
+    "aliases": [
+      "Kotak Mahindra Bank Limited",
+      "KOTAK MAHINDRA BANK LTD.",
+      "Kotak Bank",
+      "Kotak Mahindra"
+    ],
+    "listings": [
+      {
+        "identifier": "KOTAKBANK",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500247",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE237A01036"
+      }
+    ]
+  },
+  {
+    "name": "Larsen & Toubro",
+    "aliases": [
+      "Larsen & Toubro Limited",
+      "LARSEN & TOUBRO LTD.",
+      "L&T",
+      "Larsen"
+    ],
+    "listings": [
+      {
+        "identifier": "LT",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500510",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE018A01030"
+      }
+    ]
+  },
+  {
+    "name": "Life Insurance Corporation Of India",
+    "aliases": [
+      "LIC"
+    ],
+    "listings": [
+      {
+        "identifier": "LICI",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "543526",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE0J1Y01017"
+      }
+    ]
+  },
+  {
+    "name": "Mahindra & Mahindra Limited",
+    "aliases": [
+      "MAHINDRA & MAHINDRA LTD.",
+      "Mahindra & Mahindra",
+      "M&M",
+      "Mahindra"
+    ],
+    "listings": [
+      {
+        "identifier": "M&M",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500520",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE101A01026"
+      }
+    ]
+  },
+  {
+    "name": "Maruti Suzuki India",
+    "aliases": [
+      "Maruti Suzuki India Limited",
+      "MARUTI SUZUKI INDIA LTD.",
+      "Maruti",
+      "Maruti Suzuki"
+    ],
+    "listings": [
+      {
+        "identifier": "MARUTI",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532500",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE585B01010"
+      }
+    ]
+  },
+  {
+    "name": "Nestle India",
+    "aliases": [
+      "Nestle India Limited",
+      "NESTLE INDIA LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "NESTLEIND",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500790",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE239A01024"
+      }
+    ]
+  },
+  {
+    "name": "NTPC",
+    "aliases": [
+      "NTPC Limited",
+      "NTPC LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "NTPC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532555",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE733E01010"
+      }
+    ]
+  },
+  {
+    "name": "Oil and Natural Gas Corporation",
+    "aliases": [
+      "Oil & Natural Gas Corporation Limited",
+      "OIL AND NATURAL GAS CORPORATIO",
+      "Oil & Natural Gas Corporation",
+      "ONGC"
+    ],
+    "listings": [
+      {
+        "identifier": "ONGC",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500312",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE213A01029"
+      }
+    ]
+  },
+  {
+    "name": "One 97 Communications Limited",
+    "aliases": [
+      "One 97 Communications",
+      "Paytm"
+    ],
+    "listings": [
+      {
+        "identifier": "PAYTM",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "543396",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE982J01020"
+      }
+    ]
+  },
+  {
+    "name": "Power Grid Corporation of India",
+    "aliases": [
+      "Power Grid Corporation of India Limited",
+      "POWER GRID CORPORATION OF INDI",
+      "Power Grid"
+    ],
+    "listings": [
+      {
+        "identifier": "POWERGRID",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532898",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE752E01010"
+      }
+    ]
+  },
+  {
+    "name": "Punjab National Bank",
+    "aliases": [
+      "PNB"
+    ],
+    "listings": [
+      {
+        "identifier": "PNB",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532461",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE160A01022"
+      }
+    ]
+  },
+  {
+    "name": "Reliance Industries Limited",
+    "aliases": [
+      "RELIANCE INDUSTRIES LTD.",
+      "Reliance Industries",
+      "RIL",
+      "Reliance"
+    ],
+    "listings": [
+      {
+        "identifier": "RELIANCE",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500325",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE002A01018"
+      }
+    ]
+  },
+  {
+    "name": "State Bank of India",
+    "aliases": [
+      "SBI",
+      "State Bank"
+    ],
+    "listings": [
+      {
+        "identifier": "SBIN",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500112",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE062A01020"
+      }
+    ]
+  },
+  {
+    "name": "Sun Pharmaceutical Industries",
+    "aliases": [
+      "Sun Pharmaceutical Industries Limited",
+      "Sun Pharma"
+    ],
+    "listings": [
+      {
+        "identifier": "SUNPHARMA",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "524715",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE044A01036"
+      }
+    ]
+  },
+  {
+    "name": "Tata Consultancy Services",
+    "aliases": [
+      "Tata Consultancy Services Limited",
+      "TATA CONSULTANCY SERVICES LTD.",
+      "TCS",
+      "Tata Consultancy"
+    ],
+    "listings": [
+      {
+        "identifier": "TCS",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532540",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE467B01029"
+      }
+    ]
+  },
+  {
+    "name": "Tata Steel",
+    "aliases": [
+      "Tata Steel Limited",
+      "TATA STEEL LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "TATASTEEL",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "500470",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE081A01020"
+      }
+    ]
+  },
+  {
+    "name": "Tech Mahindra",
+    "aliases": [
+      "Tech Mahindra Limited",
+      "TECH MAHINDRA LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "TECHM",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532755",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE669C01036"
+      }
+    ]
+  },
+  {
+    "name": "UltraTech Cement",
+    "aliases": [
+      "UltraTech Cement Limited",
+      "ULTRATECH CEMENT LTD.",
+      "UltraTech"
+    ],
+    "listings": [
+      {
+        "identifier": "ULTRACEMCO",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "532538",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE481G01011"
+      }
+    ]
+  },
+  {
+    "name": "Wipro",
+    "aliases": [
+      "Wipro Limited",
+      "WIPRO LTD."
+    ],
+    "listings": [
+      {
+        "identifier": "WIPRO",
+        "venue": "XNSE"
+      },
+      {
+        "identifier": "507685",
+        "venue": "XBOM"
+      },
+      {
+        "scheme": "isin",
+        "identifier": "INE075A01022"
+      }
+    ]
+  }
+]

@@ -207,3 +207,60 @@ async def test_company_searches_stop_at_the_daily_budget(job_settings):
     assert len(adapter.queries) == 2
     errors = [o.error for r in report.company_runs for o in r.outcomes]
     assert errors == [None, "daily_budget_reached", "daily_budget_reached"]
+
+
+async def test_india_feeds_run_behind_the_switch_and_rerun_without_duplicates(job_settings):
+    """N1: recorded NSE and BSE fixtures through the real workflow, store and feed state."""
+    import httpx
+
+    from aegis.persistence.database import session_factory
+    from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds
+    from aegis.providers.persistence import FeedStateRow, ProviderEvidenceRow, ProviderStore
+    from tests.unit.test_india_feeds import Server
+
+    settings, engine = job_settings
+    off = await run(settings, {"newsdata": Headlines()})
+    assert off.india_run is None
+
+    feeds = load_feeds(Path("data/feeds/india.json"))
+    server = Server()
+    store = ProviderStore(session_factory(engine))
+
+    def adapters():
+        client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+        http = FeedHttp(client, feeds, store)
+        return client, {
+            name: FeedProvider(name, feeds, http, 50) for name in ("nse_filings", "bse_filings")
+        }
+
+    on = settings.model_copy(
+        update={"job_india_enabled": True, "job_india_providers": ["nse_filings", "bse_filings"]}
+    )
+    client, india = adapters()
+    async with client:
+        first = await run(on, india, india_only=True)
+    assert first.ok, first
+    assert first.run.outcomes == ()
+    assert first.india_run is not None
+    assert [o.submitted for o in first.india_run.outcomes] == [11, 3]
+    assert first.completed == 14
+    assert count(engine, DocumentRow.__table__) == 2 + 14
+    with engine.connect() as connection:
+        filings = [
+            row.metadata_value["filing"]
+            for row in connection.execute(select(ProviderEvidenceRow.__table__))
+            if row.metadata_value.get("filing")
+        ]
+        assert {f["venue"] for f in filings} == {"XNSE", "XBOM"}
+        assert any(f["symbol"] == "MEDIASSIST" for f in filings)
+        assert count(engine, FeedStateRow.__table__) == 6
+
+    # The next run is conditional: every feed answers 304, nothing new is submitted.
+    client, india = adapters()
+    async with client:
+        second = await run(on, india, india_only=True)
+    assert second.ok, second
+    assert second.india_run is not None
+    nse = second.india_run.outcomes[0]
+    assert [f.status for f in nse.feeds] == [304] * 5 and nse.fetched == 0
+    assert count(engine, DocumentRow.__table__) == 16

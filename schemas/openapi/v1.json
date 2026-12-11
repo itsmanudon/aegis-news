@@ -329,7 +329,10 @@
               "gnews",
               "newsapi",
               "gdelt",
-              "youtube"
+              "youtube",
+              "nse_filings",
+              "bse_filings",
+              "rss"
             ],
             "title": "Provider",
             "type": "string"
@@ -1792,6 +1795,62 @@
         "title": "FeedManifest",
         "type": "object"
       },
+      "FeedOutcome": {
+        "description": "One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "excluded": {
+            "default": 0,
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "feed": {
+            "title": "Feed",
+            "type": "string"
+          },
+          "items": {
+            "default": 0,
+            "title": "Items",
+            "type": "integer"
+          },
+          "kept": {
+            "default": 0,
+            "title": "Kept",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "feed"
+        ],
+        "title": "FeedOutcome",
+        "type": "object"
+      },
       "FeedResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2607,6 +2666,14 @@
             ],
             "title": "Error"
           },
+          "feeds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FeedOutcome"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
           "fetched": {
             "default": 0,
             "title": "Fetched",
@@ -2623,7 +2690,10 @@
               "gnews",
               "newsapi",
               "gdelt",
-              "youtube"
+              "youtube",
+              "nse_filings",
+              "bse_filings",
+              "rss"
             ],
             "title": "Provider",
             "type": "string"
