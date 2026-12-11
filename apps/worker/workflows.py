@@ -61,14 +61,19 @@ class NewsIngestionWorkflow:
         correlation_id = json.loads(request_json).get("correlation_id", "ingestion")
         run_key = workflow.info().workflow_id
         analysis_ids = []
-        for name in (
+        stages = [
             "analyze_entities",
             "analyze_topics",
             "analyze_sentiment",
             "generate_embedding",
             "resolve_entities",
-            "extract_events",
-        ):
+        ]
+        # Entity linking (N2a, 11 Dec 2026). A run started before it existed replays
+        # without it.
+        if workflow.patched("link-entities-v1"):
+            stages.append("link_entities")
+        stages.append("extract_events")
+        for name in stages:
             outcome = await workflow.execute_activity(
                 name,
                 args=[result["document_id"], run_key, correlation_id],

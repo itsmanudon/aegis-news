@@ -77,6 +77,18 @@ def written_in(surface: str, names: tuple[str, ...]) -> bool:
     return any(pattern.search(name) for name in names)
 
 
+def acronym(surface: str) -> bool:
+    """True for a name written in capitals with at least two letters: "TCS", "L&T"."""
+    letters = [c for c in surface if c.isalpha()]
+    return len(letters) >= 2 and all(c.isupper() for c in letters)
+
+
+def alias_keys(candidate: Entity, names: tuple[str, ...]) -> set[str]:
+    """Keys of a candidate's aliases that are not keys of its canonical name."""
+    own = set(match_keys(candidate.canonical_name))
+    return {key for name in names[1:] for key in match_keys(name)} - own
+
+
 class Resolver:
     def __init__(
         self,
@@ -93,7 +105,11 @@ class Resolver:
         # Revision 2: a name also matches on its core key (legal forms dropped).
         # Revision 3: a mention whose extracted kind differs from the candidate's never
         # matches, and a short name matches only as written.
-        self.spec = ModelSpec(backend="baseline", model_name="candidate-resolver", revision="3")
+        # Revision 4 (N2a, 11 Dec 2026): a short name written wholly in capitals is an
+        # acronym ("TCS", "SBI", "HUL") and matches an alias that differs from the
+        # company's own name. Stored aliases are lowercase keys, so before this no
+        # acronym alias could ever match. "VISA" still does not match Visa Inc.
+        self.spec = ModelSpec(backend="baseline", model_name="candidate-resolver", revision="4")
 
     def rank(
         self,
@@ -123,8 +139,15 @@ class Resolver:
                 v.strip().casefold() for v in identifiers.get(candidate.entity_id, ())
             ) or any(keys & set(match_keys(n)) for n in names):
                 # "SAP" names a company; "sap" does not. A name of four characters or
-                # fewer matches only where it appears with the same capitalisation.
-                score = 1.0 if len(normalized) > 4 or written_in(surface, names) else 0.0
+                # fewer matches only where it appears with the same capitalisation, or
+                # written in capitals as an acronym.
+                score = (
+                    1.0
+                    if len(normalized) > 4
+                    or written_in(surface, names)
+                    or (acronym(surface) and keys & alias_keys(candidate, names))
+                    else 0.0
+                )
             else:
                 score = max(
                     SequenceMatcher(None, normalized, normalized_name(n)).ratio() for n in names
@@ -186,7 +209,7 @@ class Resolver:
             self.spec,
             tuple(outputs),
             started,
-            {"resolver": "3"},
+            {"resolver": "4"},
             context={
                 "aliases": tuple(sorted(known.items())),
                 "identifiers": self.identifiers,

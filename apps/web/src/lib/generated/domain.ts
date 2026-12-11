@@ -46,6 +46,49 @@ export interface components {
             /** Surface */
             surface: string;
         };
+        /**
+         * EntityLinkResult
+         * @description One entity a document is about, its ISIN when listed, and how central it is.
+         *
+         *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in
+         *     professional news analytics; consumers usually keep 75 and above. ``basis`` says
+         *     where the entity was found: the filing's own company, the headline, or only the
+         *     body. ``method`` says how it was linked.
+         */
+        EntityLinkResult: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "filing" | "headline" | "body";
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Isin
+             * @default null
+             */
+            isin: string | null;
+            /** Mentions */
+            mentions: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "scrip_code" | "company_name" | "symbol" | "headline_name" | "resolution";
+            /** Relevance */
+            relevance: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "entity_link";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+        };
         /** EntityResolutionResult */
         EntityResolutionResult: {
             /** Confidence */
@@ -169,7 +212,7 @@ export interface components {
              * Analysis Type
              * @enum {string}
              */
-            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "embedding" | "event_extraction" | "event_classification";
+            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "entity_link" | "embedding" | "event_extraction" | "event_classification";
             /**
              * Available At
              * Format: date-time
@@ -189,7 +232,7 @@ export interface components {
             /** Model Version */
             model_version: string;
             /** Outputs */
-            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
+            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EntityLinkResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
             /** Provider */
             provider: string;
             /**

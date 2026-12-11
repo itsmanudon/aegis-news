@@ -11,6 +11,7 @@ from temporalio.exceptions import ApplicationError
 from aegis.ingestion.service import IngestionService
 from aegis.intelligence.engine import IntelligenceEngine
 from aegis.intelligence.errors import IntelligenceError, InvalidPrediction, ModelUnavailable
+from aegis.intelligence.linking import EntityLinker
 from aegis.intelligence.pipeline import AnalysisPipeline, stable_id
 from aegis.observability.logging import correlation_id_context
 from aegis.provenance.service import canonical
@@ -29,6 +30,7 @@ class IntelligenceActivities:
         strict: bool = False,
     ) -> None:
         self.ingestion, self.engine, self.pipeline = ingestion, engine, pipeline
+        self.linker = EntityLinker()
         # Strict: a missing model or an invalid prediction fails the workflow before it
         # signs, instead of signing a document that lacks that analysis.
         self.strict = strict
@@ -71,6 +73,17 @@ class IntelligenceActivities:
                             )
                         else:
                             result = await self.engine.events.extract(document, ())
+                    case "linking":
+                        context = await asyncio.to_thread(
+                            self.pipeline.linking_context, document_id, run_key
+                        )
+                        result = self.linker.link(
+                            context.document,
+                            context.subject,
+                            context.headline,
+                            context.body,
+                            context.isins,
+                        )
                     case _:
                         raise ValueError("unknown AI task")
             except IntelligenceError as exc:
@@ -117,6 +130,10 @@ class IntelligenceActivities:
         self, document_id: str, run_key: str, correlation_id: str
     ) -> dict[str, str]:
         return await self.analyze("resolution", document_id, run_key, correlation_id)
+
+    @activity.defn(name="link_entities")
+    async def linking(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
+        return await self.analyze("linking", document_id, run_key, correlation_id)
 
     @activity.defn(name="extract_events")
     async def events(self, document_id: str, run_key: str, correlation_id: str) -> dict[str, str]:
@@ -165,6 +182,7 @@ class IntelligenceActivities:
             self.sentiment,
             self.embedding,
             self.resolution,
+            self.linking,
             self.events,
             self.provenance,
         ]

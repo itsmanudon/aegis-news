@@ -170,3 +170,13 @@ A consumer that must not look ahead should order and filter by `available_at`, n
 `feed_0001` adds the two columns, the `document_feed_position` index and an index on
 `signed_manifests.created_at`. It stamps documents that were signed before the
 migration from the manifests that already cover them.
+
+## Publishers held back
+
+Headlines from publishers whose terms the owner has not yet confirmed are collected and
+analysed locally but never enter the feed: The Economic Times, Business Standard and The
+Hindu BusinessLine (on in `data/feeds/india.json`), and Moneycontrol and Mint (off there).
+A document is held when its source's home page or its link's host is on the list in
+`aegis/intelligence/hold.py`. When the owner confirms a publisher's terms (board item O7),
+remove it from that list. The public showcase cannot publish them either: it publishes only
+the sources on its own allow-list (`aegis/showcase/sources.py`).
