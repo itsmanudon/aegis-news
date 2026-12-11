@@ -97,6 +97,30 @@ def test_seeding_reuses_an_existing_entity_and_reports_shared_keys(repository):
         assert session.scalar(select(AssetMappingRow.entity_id)) == existing
 
 
+def test_a_renamed_company_is_found_by_its_isin_and_keeps_one_entity(repository):
+    with repository.sessions.begin() as session:
+        register(session, seeds(MERIDIAN), NOW)
+        renamed = {
+            "name": "Meridian Logistics Limited",
+            "listings": [
+                {"identifier": "512345", "venue": "XBOM"},
+                {"scheme": "isin", "identifier": "INE000A01018"},
+            ],
+        }
+        report = register(session, seeds(renamed), NOW)
+        assert (report.entities_created, report.entities_existing) == (0, 1)
+        assert report.listing_conflicts == ()
+        assert session.scalar(select(func.count()).select_from(EntityRow)) == 1
+        kinds = dict(
+            session.execute(
+                select(EntityNameRow.key, EntityNameRow.kind).where(
+                    EntityNameRow.key == "meridian logistics limited"
+                )
+            ).all()
+        )
+        assert kinds == {"meridian logistics limited": "alias"}
+
+
 def test_a_listing_belongs_to_one_entity_and_the_seed_reports_what_it_skips(repository):
     with repository.sessions.begin() as session:
         register(session, seeds(MERIDIAN), NOW)

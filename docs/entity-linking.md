@@ -88,8 +88,9 @@ baseline models, no network): all 259 re-signed.
 Unlinked filings are mostly correct: BSE debt and commercial-paper codes for issuers with no
 listed equity (ARKA FINCAP, DMI Finance), NSE SME and debt-only issuers, and a few equities
 that did not trade on the day the company list was built from (RCC Cements, Polymac
-Thermoformers). Building the list from the full BSE equity list instead of one day's
-bhavcopy would close that gap.
+Thermoformers). N1b closed that gap by building the list from the exchanges' full equity
+masters: BSE 22 → 28 of 50 and NSE 61 → 69 of 71 filings linked, and every filing still
+unlinked is from an issuer with no listed shares (`docs/instruments.md`).
 
 Known noise: "BSE" written as the exchange in an article body links BSE Limited at 60, below
 the 75 cutoff.

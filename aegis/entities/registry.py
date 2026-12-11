@@ -99,7 +99,23 @@ def stable(prefix: str, identity: str) -> str:
 
 
 def find_entity(session: Session, seed: InstrumentSeed) -> EntityRow | None:
-    """An entity already registered under this name's key, or stored with this exact name."""
+    """The entity that already holds this seed's ISIN, else one registered under this
+    name's key, else one stored with this exact name.
+
+    The ISIN comes first because a company that changes its name keeps its ISIN: the
+    exchanges' files can carry the old and the new name on different days, and matching
+    by name alone would start a second, empty entity whose listings all conflict.
+    """
+    isins = [x.identifier for x in seed.listings if x.scheme == "isin"]
+    if isins:
+        owner = session.scalar(
+            select(AssetMappingRow.entity_id)
+            .where(AssetMappingRow.scheme == "isin", AssetMappingRow.identifier.in_(isins))
+            .order_by(AssetMappingRow.entity_id)
+            .limit(1)
+        )
+        if owner:
+            return session.get(EntityRow, owner)
     full = normalized_name(seed.name)
     entity_id = session.scalar(
         select(EntityNameRow.entity_id)
@@ -146,7 +162,9 @@ def register(session: Session, seeds: list[InstrumentSeed], now: datetime) -> Se
             counts["entities_created"] += 1
         else:
             counts["entities_existing"] += 1
-        names = [(key, "name") for key in match_keys(seed.name)]
+        # Under another name (found by ISIN after a rename) the seed's name is an alias.
+        own = normalized_name(seed.name) == normalized_name(entity.canonical_name)
+        names = [(key, "name" if own else "alias") for key in match_keys(seed.name)]
         names += [(key, "alias") for alias in seed.aliases for key in match_keys(alias)]
         for key, kind in names:
             touched.add(key)

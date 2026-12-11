@@ -4,7 +4,7 @@
 import json
 
 from aegis.entities.registry import InstrumentSeed
-from scripts.india_instruments import main, plain
+from scripts.india_instruments import bse_name, main, plain
 
 NSE = """SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE
 RELIANCE,Reliance Industries Limited,EQ,29-NOV-1995,10,1,INE002A01018,10
@@ -113,3 +113,64 @@ def test_a_name_bse_cut_short_is_not_an_alias(tmp_path, capsys):
     (seed,) = json.loads((tmp_path / "out.json").read_text())
     assert seed["aliases"] == ["Shipping Corporation of India Land and Assets"]
     assert report["bse_names_cut_short"] == ["XBOM 544142: SHIPPING CORPORATION OF INDIA"]
+
+
+def test_bse_names_cut_inside_the_legal_form_are_put_back():
+    assert bse_name("Sarda Energy & Minerals Limite") == "Sarda Energy & Minerals Limited"
+    assert bse_name("BHARAT PETROLEUM CORPORATION L") == "BHARAT PETROLEUM CORPORATION LIMITED"
+    assert bse_name("Himadri Speciality Chemical Lt") == "Himadri Speciality Chemical Ltd"
+    # Not at the 30-character cap: written that way, left alone.
+    assert bse_name("Shree L") == "Shree L"
+    # A cut elsewhere cannot be restored; only spacing is tidied.
+    assert bse_name("Bharat Bhushan Finance & Commo ") == "Bharat Bhushan Finance & Commo"
+
+
+SCRIP_MASTER = (
+    "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,ParVal,SctyTpFlg,Sts\n"
+    "500325,RELIANCE,A,RELIANCE INDUSTRIES LTD.,INE002A01018,1,1000,EQ,A\n"
+    "100325,RELIANCE#,A,Reliance Industries Ltd.,INE002A01018,1,1000,EQ,A\n"
+    "531628,WEAGRO,X,WEAGRO LIMITED,INE173E01019,1,1000,EQ,S\n"
+    "975000,LIFL,F,LIFL 10.50 02.09.29 PVT,INE06WU07064,1,100000,DB,A\n"
+    "590001,ETF,E,SOME ETF,INF204K01XZ7,1,100,MF,A\n"
+    "890144,TATASTEELPP,A,TATA STEEL LIMITED,IN9081A01010,1,100,EQ,S\n"
+)
+SME = """SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,
+MASON,Mason Infratech Limited,ST,01-Jan-25,10,INE0ABC01011,10,
+"""
+
+
+def test_generator_reads_the_bse_scrip_master_and_nse_sme_list(tmp_path, capsys):
+    (tmp_path / "nse.csv").write_text(NSE)
+    (tmp_path / "sme.csv").write_text(SME)
+    (tmp_path / "scrip.csv").write_text(SCRIP_MASTER)
+    (tmp_path / "aliases.json").write_text("{}")
+    (tmp_path / "existing.json").write_text("[]")
+    args = [
+        "--nse", str(tmp_path / "nse.csv"), "--nse", str(tmp_path / "sme.csv"),
+        "--bse", str(tmp_path / "scrip.csv"),
+        "--aliases", str(tmp_path / "aliases.json"),
+        "--existing", str(tmp_path / "existing.json"),
+        "--output", str(tmp_path / "out.json"),
+    ]  # fmt: skip
+    assert main(args) == 0
+    capsys.readouterr()
+    seeds = {s["name"]: s for s in json.loads((tmp_path / "out.json").read_text())}
+    # Suspended scrips are kept (they still file); the "#" repeat, debt, funds and the
+    # partly paid IN9 line are not companies' scrip codes.
+    assert set(seeds) == {
+        "Adani Enterprises Limited",
+        "Mason Infratech Limited",
+        "Nse Only Ltd.",
+        "Reliance Industries Limited",
+        "WEAGRO LIMITED",
+    }
+    assert {"identifier": "500325", "venue": "XBOM"} in seeds["Reliance Industries Limited"][
+        "listings"
+    ]
+    assert {"identifier": "100325", "venue": "XBOM"} not in seeds["Reliance Industries Limited"][
+        "listings"
+    ]
+    assert seeds["Mason Infratech Limited"]["listings"][0] == {
+        "identifier": "MASON",
+        "venue": "XNSE",
+    }
