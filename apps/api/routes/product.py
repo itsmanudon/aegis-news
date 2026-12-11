@@ -16,6 +16,7 @@ from aegis.contracts.api import (
     ResponseMeta,
     SingleResponse,
 )
+from aegis.contracts.feed import FeedIndiaEvent, FeedLink, FeedNovelty
 from aegis.domain.models import (
     AnalysisResult,
     Entity,
@@ -30,6 +31,7 @@ from aegis.domain.models import (
 from aegis.ingestion.repository import document_value, object_value, source_value
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import AnalysisPipeline, event_value, record
+from aegis.intelligence.signals import link_entity_ids, signals
 from aegis.persistence.models import (
     AnalysisRow,
     DocumentMediaLinkRow,
@@ -48,6 +50,8 @@ from apps.api.errors import ApiException
 from apps.api.routes.ingestions import repository
 
 router = APIRouter(tags=["product"])
+# Read contract v2 (N3d), mounted under /api/v2.
+router_v2 = APIRouter(tags=["product v2"])
 Limit = Annotated[int, Query(ge=1, le=100)]
 Cutoff = Annotated[AwareDatetime | None, Query()]
 Cursor = Annotated[str | None, Query(max_length=128)]
@@ -63,6 +67,15 @@ class DocumentIntelligence(BaseModel):
     events: tuple[NewsEvent, ...]
     media: tuple[MediaAsset, ...]
     provenance: tuple[ProvenanceRecord, ...]
+
+
+class DocumentIntelligenceV2(DocumentIntelligence):
+    """Read contract v2: v1's bundle without sentiment analyses (and their provenance),
+    plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses."""
+
+    links: tuple[FeedLink, ...]
+    india_event: FeedIndiaEvent | None
+    novelty: FeedNovelty | None
 
 
 class SimilarDocument(BaseModel):
@@ -366,6 +379,40 @@ def event(
         if row is None:
             raise ApiException(ErrorCode.NOT_FOUND, "Event not found at this revision/cutoff", 404)
         return SingleResponse(data=event_value(session, row), meta=meta(request))
+
+
+@router_v2.get(
+    "/documents/{document_id}/intelligence",
+    response_model=SingleResponse[DocumentIntelligenceV2],
+    dependencies=[product_access("documents:read")],
+)
+def intelligence_v2(
+    document_id: str, request: Request, as_of: Cutoff = None
+) -> SingleResponse[DocumentIntelligenceV2]:
+    """One document's analysis bundle, read contract v2. Sentiment is left out until the
+    N3 model exists (docs/sentiment-licences.md)."""
+    bundle = intelligence(document_id, request, as_of).data
+    dropped = {a.analysis_id for a in bundle.analyses if a.analysis_type == "sentiment"}
+    analyses = tuple(a for a in bundle.analyses if a.analysis_id not in dropped)
+    with repository(request).sessions() as session:
+        names = {
+            row.entity_id: row.canonical_name
+            for row in session.scalars(
+                select(EntityRow).where(EntityRow.entity_id.in_(link_entity_ids(analyses)))
+            )
+        }
+    links, india_event, novelty = signals(analyses, names)
+    return SingleResponse(
+        data=DocumentIntelligenceV2(
+            **bundle.model_dump(exclude={"analyses", "provenance"}),
+            analyses=analyses,
+            provenance=tuple(p for p in bundle.provenance if p.analysis_id not in dropped),
+            links=links,
+            india_event=india_event,
+            novelty=novelty,
+        ),
+        meta=ResponseMeta(request_id=request.state.request_id, api_version="v2"),
+    )
 
 
 @router.get(

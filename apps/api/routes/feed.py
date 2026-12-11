@@ -7,7 +7,7 @@ from fastapi import APIRouter, Path, Query, Request
 from pydantic import AwareDatetime
 
 from aegis.contracts.api import CursorPagination, ErrorCode, ResponseMeta, SingleResponse
-from aegis.contracts.feed import FeedKey, FeedKeysResponse, FeedResponse
+from aegis.contracts.feed import FeedKey, FeedKeysResponse, FeedResponse, FeedResponseV2
 from aegis.intelligence import feed
 from aegis.provenance.service import SignedManifest
 from aegis.security.auth import product_access
@@ -18,32 +18,25 @@ from apps.api.routes.ingestions import repository
 # feed:read covers the bundle and nothing else, so a consumer that only syncs the feed
 # holds no scope that reaches article text or the write routes.
 router = APIRouter(tags=["feed"], dependencies=[product_access("feed:read")])
+# Read contract v2 (N3d), mounted under /api/v2 with the same scope.
+router_v2 = APIRouter(tags=["feed v2"], dependencies=[product_access("feed:read")])
 Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(max_length=feed.CURSOR_MAXIMUM)]
 Since = Annotated[AwareDatetime | None, Query()]
 Text = Annotated[str | None, Query(min_length=1, max_length=512)]
+Scheme = Literal["exchange_symbol", "isin", "provider_id"] | None
 
 
-@router.get("/feed/documents", response_model=FeedResponse)
-def documents(
-    request: Request,
-    limit: Limit = 50,
-    cursor: Cursor = None,
-    since: Since = None,
-    mapped: bool = False,
-    scheme: Literal["exchange_symbol", "isin", "provider_id"] | None = None,
-    venue: Text = None,
-    identifier: Text = None,
-) -> FeedResponse:
-    """Signed documents after a position, oldest first, without article text.
-
-    Start with ``since`` or with neither parameter, then pass back ``resume_cursor``.
-    It is always present, also when the page is empty, so the next sync resumes from it.
-
-    ``mapped`` keeps only documents linked to at least one instrument. ``scheme``,
-    ``venue`` and ``identifier`` narrow that to matching listings and imply ``mapped``.
-    A cursor belongs to the filters it was issued with.
-    """
+def position(
+    mapped: bool,
+    scheme: str | None,
+    venue: str | None,
+    identifier: str | None,
+    cursor: str | None,
+    since: AwareDatetime | None,
+) -> tuple[dict[str, str] | None, dict[str, object], feed.Position]:
+    """The listing filter, the cursor's filters and where to start. v1 and v2 share it,
+    so a cursor from either resumes the other."""
     listing = {
         key: value
         for key, value in (("scheme", scheme), ("venue", venue), ("identifier", identifier))
@@ -58,6 +51,30 @@ def documents(
         after = feed.decode_position(cursor, filters) if cursor is not None else feed.START
     except ValueError:
         raise ApiException(ErrorCode.INVALID_ARGUMENT, "Invalid feed cursor", 422) from None
+    return (listing if (mapped or listing) else None), filters, after
+
+
+@router.get("/feed/documents", response_model=FeedResponse)
+def documents(
+    request: Request,
+    limit: Limit = 50,
+    cursor: Cursor = None,
+    since: Since = None,
+    mapped: bool = False,
+    scheme: Scheme = None,
+    venue: Text = None,
+    identifier: Text = None,
+) -> FeedResponse:
+    """Signed documents after a position, oldest first, without article text.
+
+    Start with ``since`` or with neither parameter, then pass back ``resume_cursor``.
+    It is always present, also when the page is empty, so the next sync resumes from it.
+
+    ``mapped`` keeps only documents linked to at least one instrument. ``scheme``,
+    ``venue`` and ``identifier`` narrow that to matching listings and imply ``mapped``.
+    A cursor belongs to the filters it was issued with.
+    """
+    listing, filters, after = position(mapped, scheme, venue, identifier, cursor, since)
     bound = datetime.now(UTC)
     with repository(request).sessions() as session:
         items, more, last = feed.read(
@@ -65,16 +82,54 @@ def documents(
             after,
             bound,
             limit,
-            listing if (mapped or listing) else None,
+            listing,
             since.astimezone(UTC) if since is not None else None,
         )
-    position = feed.encode_position(last, filters)
+    resume = feed.encode_position(last, filters)
     return FeedResponse(
         data=tuple(items),
         as_of=bound,
-        pagination=CursorPagination(has_more=more, next_cursor=position if more else None),
-        resume_cursor=position,
+        pagination=CursorPagination(has_more=more, next_cursor=resume if more else None),
+        resume_cursor=resume,
         meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router_v2.get("/feed/documents", response_model=FeedResponseV2)
+def documents_v2(
+    request: Request,
+    limit: Limit = 50,
+    cursor: Cursor = None,
+    since: Since = None,
+    mapped: bool = False,
+    scheme: Scheme = None,
+    venue: Text = None,
+    identifier: Text = None,
+) -> FeedResponseV2:
+    """Read contract v2: the v1 feed's documents and positions, without sentiment, with
+    ``links`` (company, ISIN, relevance, novelty), ``india_event`` and ``novelty``.
+
+    Parameters, paging and cursors are v1's; a v1 ``resume_cursor`` resumes here. The
+    publisher hold applies as in v1. See docs/feed.md, "Contract v2".
+    """
+    listing, filters, after = position(mapped, scheme, venue, identifier, cursor, since)
+    bound = datetime.now(UTC)
+    with repository(request).sessions() as session:
+        items, more, last = feed.read_v2(
+            session,
+            after,
+            bound,
+            limit,
+            listing,
+            since.astimezone(UTC) if since is not None else None,
+        )
+    resume = feed.encode_position(last, filters)
+    return FeedResponseV2(
+        data=tuple(items),
+        as_of=bound,
+        pagination=CursorPagination(has_more=more, next_cursor=resume if more else None),
+        resume_cursor=resume,
+        meta=ResponseMeta(request_id=request.state.request_id, api_version="v2"),
     )
 
 

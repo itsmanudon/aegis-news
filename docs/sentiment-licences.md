@@ -15,7 +15,7 @@ any model whose licence or base model is non-commercial. Until the N3 model exis
   `python -m aegis.intelligence.models --download` no longer fetches the model unless
   `--with-sentiment` is given.
 - The `offline` lexicon is Aegis's own and still runs (the public showcase uses it).
-- Read contract v2 carries no sentiment (`docs/feed.md`).
+- Read contract v2 carries no sentiment (`docs/feed.md`, "Contract v2").
 - Candidate replacement bases: `docs/sentiment-candidates.md`.
 
 ## Summary

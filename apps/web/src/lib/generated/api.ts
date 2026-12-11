@@ -687,6 +687,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/documents/{document_id}/intelligence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Intelligence V2
+         * @description One document's analysis bundle, read contract v2. Sentiment is left out until the
+         *     N3 model exists (docs/sentiment-licences.md).
+         */
+        get: operations["intelligence_v2_api_v2_documents__document_id__intelligence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/feed/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Documents V2
+         * @description Read contract v2: the v1 feed's documents and positions, without sentiment, with
+         *     ``links`` (company, ISIN, relevance, novelty), ``india_event`` and ``novelty``.
+         *
+         *     Parameters, paging and cursors are v1's; a v1 ``resume_cursor`` resumes here. The
+         *     publisher hold applies as in v1. See docs/feed.md, "Contract v2".
+         */
+        get: operations["documents_v2_api_v2_feed_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1023,6 +1068,31 @@ export interface components {
             provenance: components["schemas"]["ProvenanceRecord"][];
             source: components["schemas"]["Source"];
         };
+        /**
+         * DocumentIntelligenceV2
+         * @description Read contract v2: v1's bundle without sentiment analyses (and their provenance),
+         *     plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses.
+         */
+        DocumentIntelligenceV2: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            document: components["schemas"]["NewsDocument"];
+            /** Entities */
+            entities: components["schemas"]["Entity"][];
+            /** Events */
+            events: components["schemas"]["NewsEvent"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            /** Media */
+            media: components["schemas"]["MediaAsset"][];
+            /** Mentions */
+            mentions: components["schemas"]["EntityMention"][];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+            /** Provenance */
+            provenance: components["schemas"]["ProvenanceRecord"][];
+            source: components["schemas"]["Source"];
+        };
         /** EmbeddingResult */
         EmbeddingResult: {
             /**
@@ -1329,6 +1399,28 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /**
+         * FeedIndiaEvent
+         * @description The document's event type from India taxonomy v2 (docs/event-taxonomy.md).
+         */
+        FeedIndiaEvent: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Category */
+            category?: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "results" | "guidance" | "order_win" | "acquisition_merger" | "fund_raise" | "dividend" | "buyback" | "bonus_split" | "rating_change" | "management_change" | "pledge" | "insider_trade" | "bulk_block_deal" | "regulatory_action" | "litigation" | "plant_disruption" | "sector_policy" | "board_meeting" | "routine" | "other";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "exchange_feed" | "exchange_category" | "keywords";
+        };
         /** FeedInstrument */
         FeedInstrument: {
             /** Canonical Name */
@@ -1372,6 +1464,31 @@ export interface components {
             source: components["schemas"]["Source"];
             withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
         };
+        /**
+         * FeedItemV2
+         * @description A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and
+         *     ``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses
+         *     are in ``analyses`` too, so a consumer can check them against the signed manifest.
+         */
+        FeedItemV2: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            document: components["schemas"]["FeedDocument"];
+            /** Entities */
+            entities: components["schemas"]["FeedEntity"][];
+            /** Events */
+            events: components["schemas"]["FeedEvent"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Instruments */
+            instruments: components["schemas"]["FeedInstrument"][];
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            /** Manifests */
+            manifests: components["schemas"]["FeedManifest"][];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+            source: components["schemas"]["Source"];
+            withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
+        };
         /** FeedKey */
         FeedKey: {
             /**
@@ -1390,6 +1507,42 @@ export interface components {
             data: components["schemas"]["FeedKey"][];
             meta: components["schemas"]["ResponseMeta"];
         };
+        /**
+         * FeedLink
+         * @description One company the document is about, from the ``entity_link`` analysis.
+         *
+         *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75
+         *     and above for "about this company". ``novelty`` is this company's novelty for the
+         *     story (100 for the first story, halving with each earlier one), when scored.
+         */
+        FeedLink: {
+            /** Analysis Id */
+            analysis_id: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "filing" | "headline" | "body";
+            /** Canonical Name */
+            canonical_name: string | null;
+            /** Earlier */
+            earlier?: number | null;
+            /** Entity Id */
+            entity_id: string;
+            /** Isin */
+            isin?: string | null;
+            /** Mentions */
+            mentions: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "scrip_code" | "company_name" | "symbol" | "headline_name" | "resolution";
+            /** Novelty */
+            novelty?: number | null;
+            /** Relevance */
+            relevance: number;
+        };
         /** FeedManifest */
         FeedManifest: {
             /** Key Id */
@@ -1401,6 +1554,24 @@ export interface components {
              * Format: date-time
              */
             signed_at: string;
+        };
+        /**
+         * FeedNovelty
+         * @description The document's near-duplicate cluster and novelty (docs/event-taxonomy.md).
+         */
+        FeedNovelty: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Cluster Id */
+            cluster_id: string;
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Earlier */
+            earlier: number;
+            /** Novelty */
+            novelty: number;
+            /** Similarity */
+            similarity?: number | null;
         };
         /**
          * FeedOutcome
@@ -1443,6 +1614,20 @@ export interface components {
             as_of: string;
             /** Data */
             data: components["schemas"]["FeedItem"][];
+            meta: components["schemas"]["ResponseMeta"];
+            pagination: components["schemas"]["CursorPagination"];
+            /** Resume Cursor */
+            resume_cursor: string;
+        };
+        /** FeedResponseV2 */
+        FeedResponseV2: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Data */
+            data: components["schemas"]["FeedItemV2"][];
             meta: components["schemas"]["ResponseMeta"];
             pagination: components["schemas"]["CursorPagination"];
             /** Resume Cursor */
@@ -1974,9 +2159,9 @@ export interface components {
             /**
              * Api Version
              * @default v1
-             * @constant
+             * @enum {string}
              */
-            api_version: "v1";
+            api_version: "v1" | "v2";
             /** Request Id */
             request_id: string;
         };
@@ -2042,6 +2227,11 @@ export interface components {
         /** SingleResponse[AnalyticsReport] */
         SingleResponse_AnalyticsReport_: {
             data: components["schemas"]["AnalyticsReport"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** SingleResponse[DocumentIntelligenceV2] */
+        SingleResponse_DocumentIntelligenceV2_: {
+            data: components["schemas"]["DocumentIntelligenceV2"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** SingleResponse[DocumentIntelligence] */
@@ -4021,6 +4211,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SingleResponse_dict_str__str__"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    intelligence_v2_api_v2_documents__document_id__intelligence_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleResponse_DocumentIntelligenceV2_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_v2_api_v2_feed_documents_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                since?: string | null;
+                mapped?: boolean;
+                scheme?: ("exchange_symbol" | "isin" | "provider_id") | null;
+                venue?: string | null;
+                identifier?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedResponseV2"];
                 };
             };
             /** @description Unprocessable Entity */

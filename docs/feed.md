@@ -180,3 +180,38 @@ A document is held when its source's home page or its link's host is on the list
 `aegis/intelligence/hold.py`. When the owner confirms a publisher's terms (board item O7),
 remove it from that list. The public showcase cannot publish them either: it publishes only
 the sources on its own allow-list (`aegis/showcase/sources.py`).
+
+## Contract v2
+
+`GET /api/v2/feed/documents` (scope `feed:read`) and
+`GET /api/v2/documents/{id}/intelligence` (scope `documents:read`) were added on
+12 Dec 2026 (board N3d). v1 is unchanged and stays served.
+
+What v2 changes:
+
+- **No sentiment.** The light and full profiles' sentiment model is non-commercial and is
+  switched off pending N3 (`docs/sentiment-licences.md`). v2 leaves the `sentiment`
+  analysis out of `analyses`, and the document route also leaves out its provenance
+  records. It returns when the N3 model exists, as an additive change.
+- **`analyses`** carries `topic`, `entity_resolution`, `entity_link`, `india_event` and
+  `novelty` from the latest signed run, so every typed field below can be checked
+  against the signed manifest.
+- **`links`**: one entry per company the document is about, from `entity_link`, highest
+  `relevance` first: `entity_id`, `canonical_name`, `isin` (when listed), `relevance`
+  (0 to 100; keep 75 and above for "about this company"), `basis` (`filing`, `headline`
+  or `body`), `method`, `mentions`, and that company's `novelty` and `earlier` from the
+  `novelty` analysis when scored (else null). `analysis_id` names the source analysis.
+  See `docs/entity-linking.md`.
+- **`india_event`**: the event type from India taxonomy v2 (`label`, `confidence`,
+  `rule`, `category`, `analysis_id`), or null. See `docs/event-taxonomy.md`.
+- **`novelty`**: the document's near-duplicate cluster (`cluster_id`, `duplicate_of`,
+  `similarity`, `earlier`, `novelty`, `analysis_id`), or null.
+- `meta.api_version` is `"v2"`.
+
+What stays as v1: the parameters (`limit`, `cursor`, `since`, `mapped`, `scheme`,
+`venue`, `identifier`), ordering, paging, `resume_cursor`, withdrawals, instruments,
+events and manifests, and the publisher hold below. **Cursors are shared**: a v1
+`resume_cursor` resumes a v2 sync and back, so a consumer switches without a resync.
+The routes are in `schemas/openapi/v1.json` beside v1's (one OpenAPI document for the
+service). `tests/integration/test_feed_v2.py` asserts all of this. Recorded responses for
+StockViz are in `stockviz-platform/docs/contracts/recorded/v2-*.json`.
