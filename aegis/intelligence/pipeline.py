@@ -27,8 +27,8 @@ from aegis.domain.models import (
 from aegis.entities.materialize import materialize_mentions
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
-from aegis.intelligence.persistence import append_analysis, from_row
 from aegis.intelligence.linking import BodyMention, headline_entities
+from aegis.intelligence.persistence import append_analysis, from_row
 from aegis.intelligence.resolution import Resolver, match_keys
 from aegis.intelligence.runtime import name_spans
 from aegis.intelligence.subjects import LinkingContext, filing_of, filing_subject

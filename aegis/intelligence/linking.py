@@ -85,6 +85,13 @@ def headline_entities(
     return sorted(found.items(), key=lambda item: (item[1], item[0]))
 
 
+def headline_relevance(index: int, count: int, subject: Subject | None) -> int:
+    """In a filing the filer is the subject, so anyone else in its headline is 80."""
+    if subject is not None or index > 0:
+        return 80
+    return 100 if count == 1 else 90
+
+
 def body_relevance(offsets: list[int]) -> int:
     first = min(offsets)
     base = 60 if first < LEAD_CHARS else 40
@@ -132,12 +139,12 @@ class EntityLinker:
             add(subject.entity_id, 100, "filing", subject.method)
         named = [entity_id for entity_id, _ in headline]
         for index, entity_id in enumerate(named):
-            # In a filing the filer is the subject; anyone else in its headline is 80.
-            if subject is not None or index > 0:
-                relevance = 80
-            else:
-                relevance = 100 if len(named) == 1 else 90
-            add(entity_id, relevance, "headline", "headline_name")
+            add(
+                entity_id,
+                headline_relevance(index, len(named), subject),
+                "headline",
+                "headline_name",
+            )
         for entity_id, found in sorted(offsets.items(), key=lambda item: (min(item[1]), item[0])):
             add(entity_id, body_relevance(found), "body", "resolution")
         outputs = tuple(sorted(rows.values(), key=lambda row: (-row.relevance, row.entity_id)))
