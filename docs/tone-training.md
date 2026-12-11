@@ -52,6 +52,15 @@ best dev macro-F1, saves it as safetensors, scores it once on the test split and
 per-epoch dev scores, test scores and the environment. The manifest holds no text. The
 output directory must be outside the repository and empty.
 
+## Runs
+
+First runs (N3f, 12 Dec 2026): `docs/evaluation/tone-runs-2026-12-12.md`. RoBERTa-base
+0.8965 and DeBERTa-v3-small 0.8826 test macro-F1 on SEntFiN; nothing scored on N4.
+Training runs in a separate environment (torch, transformers, sentencepiece, protobuf),
+not the repo's: `~/aegis-data/venvs/tone` on the Mac.
+The run to use for now is RoBERTa-base, `~/aegis-data/models/tone-roberta-base-1`, weights
+SHA-256 `4c265559744a1e66a915b19aa4f090ddd23f745f2b7e6235efcac536862a8707`.
+
 ## Using a trained model (N3g)
 
 `aegis/intelligence/tone/provider.py` runs a trained run as the worker stage

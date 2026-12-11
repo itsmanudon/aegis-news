@@ -21,7 +21,9 @@ import importlib
 import json
 import platform
 import random
+import resource
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -152,15 +154,26 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
     optimiser = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     schedule = transformers.get_linear_schedule_with_warmup(optimiser, int(0.1 * steps), steps)
     history, best = [], -1.0
+    started, peak_device = time.monotonic(), 0
+
+    def device_bytes() -> int:
+        if device == "mps":
+            return int(torch.mps.driver_allocated_memory())
+        if device == "cuda":
+            return int(torch.cuda.max_memory_allocated())
+        return 0
+
     for epoch in range(1, args.epochs + 1):
         model.train()
-        for encoded, labels in batches(parts["train"], shuffle=True):
+        for step, (encoded, labels) in enumerate(batches(parts["train"], shuffle=True)):
             loss = model(**encoded, labels=labels).loss
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimiser.step()
             schedule.step()
             optimiser.zero_grad()
+            if step % 20 == 0:
+                peak_device = max(peak_device, device_bytes())
         dev = scores([e.label for e in parts["dev"]], predict(parts["dev"]))
         history.append({"epoch": epoch, "dev": dev})
         if float(dev["macro_f1"]) > best:
@@ -171,6 +184,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
         device
     )
     test = scores([e.label for e in parts["test"]], predict(parts["test"]))
+    peak_device = max(peak_device, device_bytes())
     manifest = {
         "task": "entity_tone",
         "created_at": datetime.now(UTC).isoformat(),
@@ -196,10 +210,49 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
             "torch": torch.__version__,
             "transformers": transformers.__version__,
             "device": device,
+            "precision": "float32",
+        },
+        "resources": {
+            "seconds": round(time.monotonic() - started, 1),
+            # sampled every 20 steps: Metal driver allocation on MPS, peak allocation on CUDA
+            "peak_device_bytes": peak_device,
+            "peak_rss_bytes": rss_bytes(),
         },
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
+
+
+def rss_bytes() -> int:
+    """Peak resident set size of this process (ru_maxrss is bytes on macOS, KiB on Linux)."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(peak if sys.platform == "darwin" else peak * 1024)
+
+
+SUMMARY_KEYS = ("task", "created_at", "base", "parameters", "history", "test", "environment")
+
+
+def report(manifests: Sequence[Path]) -> dict[str, Any]:
+    """A committable summary of run manifests: no paths and no text.
+
+    Keeps the base pins, data hashes, split counts, parameters, scores and resources.
+    """
+    runs = []
+    for path in manifests:
+        manifest = json.loads(path.expanduser().read_text())
+        run = {key: manifest[key] for key in SUMMARY_KEYS if key in manifest}
+        data = manifest["data"]
+        run["data"] = {
+            "sentfin_sha256": data["sentfin"]["sha256"],
+            "extra_sha256": [item["sha256"] for item in data.get("extra", [])],
+            "seed": data["seed"],
+            "splits": data["splits"],
+        }
+        if "resources" in manifest:
+            run["resources"] = manifest["resources"]
+        run["manifest_sha256"] = file_sha256(path.expanduser())
+        runs.append(run)
+    return {"runs": runs}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -217,14 +270,19 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--batch-size", type=int, default=16)
     run.add_argument("--lr", type=float, default=2e-5)
     run.add_argument("--max-length", type=int, default=96)
+    summary_command = commands.add_parser("report")
+    summary_command.add_argument("manifests", type=Path, nargs="+")
     return root
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    result: dict[str, Any]
     try:
-        if args.command == "prepare":
-            result: dict[str, Any] = describe(load(args.sentfin, args.extra, args.seed))
+        if args.command == "report":
+            result = report(args.manifests)
+        elif args.command == "prepare":
+            result = describe(load(args.sentfin, args.extra, args.seed))
         else:  # pragma: no cover - needs torch
             result = {"test": train(args)["test"], "out": str(args.out)}
     except (DataError, RunError) as exc:
