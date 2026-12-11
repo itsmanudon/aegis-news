@@ -8,6 +8,7 @@ from aegis.ingestion.runtime import make_service
 from aegis.ingestion.service import IngestionService
 from aegis.intelligence.engine import build_engine
 from aegis.intelligence.pipeline import AnalysisPipeline
+from aegis.intelligence.tone.provider import tone
 from aegis.observability.logging import configure_logging
 from aegis.observability.telemetry import configure_tracing
 from aegis.provenance.service import ProvenanceService
@@ -25,7 +26,11 @@ def build_worker(client: Client, settings: Settings, service: IngestionService) 
     ingestion = IngestionActivities(service)
     intelligence = IntelligenceActivities(
         service,
-        build_engine(settings.ai_profile, sentiment_enabled=settings.ai_sentiment_enabled),
+        build_engine(
+            settings.ai_profile,
+            sentiment_enabled=settings.ai_sentiment_enabled,
+            tone=tone(settings),
+        ),
         AnalysisPipeline(
             service.repository,
             ProvenanceService(

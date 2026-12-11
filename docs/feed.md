@@ -189,19 +189,26 @@ the sources on its own allow-list (`aegis/showcase/sources.py`).
 
 What v2 changes:
 
-- **No sentiment.** The light and full profiles' sentiment model is non-commercial and is
-  switched off pending N3 (`docs/sentiment-licences.md`). v2 leaves the `sentiment`
-  analysis out of `analyses`, and the document route also leaves out its provenance
-  records. It returns when the N3 model exists, as an additive change.
-- **`analyses`** carries `topic`, `entity_resolution`, `entity_link`, `india_event` and
-  `novelty` from the latest signed run, so every typed field below can be checked
-  against the signed manifest.
+- **No document-level sentiment.** The light and full profiles' document model is
+  non-commercial and switched off (`docs/sentiment-licences.md`). v2 leaves document-level
+  `sentiment` analyses out of `analyses`, and the document route also leaves out their
+  provenance records.
+- **Entity tone (N3g, 12 Dec 2026, additive).** The N3 model scores each company found in
+  the headline or a filing's own company. Its analysis has `analysis_type` `sentiment`,
+  one result per company (`entity_id` set) and a `model_name` starting `aegis-tone/`;
+  v2 carries it in `analyses` and as `links[].sentiment`. It is absent while the stage
+  is off, which is the default (`docs/tone-training.md`). v1 never carries it.
+- **`analyses`** carries `topic`, `entity_resolution`, `entity_link`, `india_event`,
+  `novelty` and entity tone from the latest signed run, so every typed field below can
+  be checked against the signed manifest.
 - **`links`**: one entry per company the document is about, from `entity_link`, highest
   `relevance` first: `entity_id`, `canonical_name`, `isin` (when listed), `relevance`
   (0 to 100; keep 75 and above for "about this company"), `basis` (`filing`, `headline`
   or `body`), `method`, `mentions`, and that company's `novelty` and `earlier` from the
   `novelty` analysis when scored (else null). `analysis_id` names the source analysis.
-  See `docs/entity-linking.md`.
+  `sentiment` is that company's tone, or null: `label` (`negative`, `neutral`,
+  `positive`), `score` (P(positive) minus P(negative), -1 to 1), `confidence`, `model`
+  (the base it was trained from) and the tone `analysis_id`. See `docs/entity-linking.md`.
 - **`india_event`**: the event type from India taxonomy v2 (`label`, `confidence`,
   `rule`, `category`, `analysis_id`), or null. See `docs/event-taxonomy.md`.
 - **`novelty`**: the document's near-duplicate cluster (`cluster_id`, `duplicate_of`,

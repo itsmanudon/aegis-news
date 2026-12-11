@@ -130,6 +130,21 @@ class FeedResponse(Contract):
 # novelty, and no sentiment until the N3 model exists. docs/feed.md, "Contract v2".
 
 
+class FeedTone(Contract):
+    """This company's tone in the item, from the entity tone model (N3g).
+
+    ``score`` is P(positive) minus P(negative), from -1 to 1; ``confidence`` is the
+    chosen label's probability. ``model`` names the base it was trained from.
+    Absent when the stage is off or the company is named only in the body.
+    """
+
+    label: Literal["negative", "neutral", "positive"]
+    score: float = Field(ge=-1, le=1, allow_inf_nan=False)
+    confidence: Confidence
+    model: NonEmpty
+    analysis_id: AnalysisId
+
+
 class FeedLink(Contract):
     """One company the document is about, from the ``entity_link`` analysis.
 
@@ -148,6 +163,7 @@ class FeedLink(Contract):
     novelty: int | None = Field(default=None, ge=0, le=100)
     earlier: int | None = Field(default=None, ge=0)
     analysis_id: AnalysisId
+    sentiment: FeedTone | None = None
 
 
 class FeedIndiaEvent(Contract):

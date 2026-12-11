@@ -52,10 +52,31 @@ best dev macro-F1, saves it as safetensors, scores it once on the test split and
 per-epoch dev scores, test scores and the environment. The manifest holds no text. The
 output directory must be outside the repository and empty.
 
+## Using a trained model (N3g)
+
+`aegis/intelligence/tone/provider.py` runs a trained run as the worker stage
+`analyze_entity_tone`, after linking and novelty. For each company linked from the
+headline or a filing's own company (not body-only links), it scores the pair (company
+name, headline) and signs one `sentiment` analysis with one result per company
+(`entity_id` set, `model_name` `aegis-tone/<base>`, `model_version` the first 40
+characters of the weights' SHA-256). Read contract v2 shows it as `links[].sentiment`
+(`docs/feed.md`); v1 never carries it.
+
+It is **off by default** and runs only when all three are set:
+
+```sh
+AEGIS_AI_SENTIMENT_ENABLED=true
+AEGIS_AI_TONE_MODEL_DIR=~/aegis-data/models/<run>
+AEGIS_AI_TONE_SHA256=<sha256 of <run>/model/model.safetensors>
+```
+
+At start the worker reads the run's `manifest.json`: its base must be in `BASES` at the
+same revision, and the weights must match the SHA-256, or the worker refuses to start.
+Otherwise the stage reports `disabled` and signs nothing. The run is read from disk only
+(`local_files_only`). The weights learned from SEntFiN's Economic Times headlines, so
+they stay on the machine that trained them: not committed, not uploaded, not shipped in
+an image. Production use needs the owner's decision on that.
+
 ## Not done yet
 
-- No model has been trained: torch and transformers are not installed in the Aegis
-  environment, and training is a separate local run.
-- Wiring a trained model into the `light`/`full` profiles, turning sentiment back on
-  (`AEGIS_AI_SENTIMENT_ENABLED`) and adding sentiment to read contract v2.
 - Scoring on Aegis's own labels: after the owner reviews N4.

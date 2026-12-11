@@ -76,6 +76,9 @@ class NewsIngestionWorkflow:
         # this run's links and event types.
         if workflow.patched("india-events-novelty-v1"):
             stages += ["classify_india_events", "score_novelty"]
+        # Entity-level tone per linked company (N3g); reports "disabled" unless configured.
+        if workflow.patched("entity-tone-v1"):
+            stages.append("analyze_entity_tone")
         stages.append("extract_events")
         for name in stages:
             outcome = await workflow.execute_activity(

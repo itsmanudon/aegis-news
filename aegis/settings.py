@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     # 2026). The stage is kept, returns "disabled", and signs no sentiment analysis. The
     # offline lexicon is unaffected. docs/sentiment-licences.md.
     ai_sentiment_enabled: bool = False
+    # Entity-level tone (N3g): a run trained by aegis.intelligence.tone.train, on disk only,
+    # pinned by the SHA-256 of model/model.safetensors. Used only when sentiment is on.
+    # docs/tone-training.md.
+    ai_tone_model_dir: Path | None = None
+    ai_tone_sha256: str = ""
+    ai_tone_device: str = "cpu"
     newsdata_api_key: SecretStr = SecretStr("")
     gnews_api_key: SecretStr = SecretStr("")
     newsapi_api_key: SecretStr = SecretStr("")
