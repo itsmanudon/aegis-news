@@ -6,7 +6,9 @@ anything that arrived later.
 
 * **Cluster.** A document whose headline nearly repeats an earlier one (word-set Jaccard
   0.6 or more, small words and numbers left out) joins that document's cluster, and
-  ``duplicate_of`` names it. Otherwise it starts a cluster of its own, named by its id.
+  ``duplicate_of`` names it, unless the two are about different companies (both have
+  entities at relevance 75 or more and share none). Otherwise it starts a cluster of its
+  own, named by its id.
 * **Document novelty** is 100 for the first story of a cluster in the window and halves
   with each earlier one: 100, 50, 25, 13...
 * **Entity novelty**, for every linked entity: an earlier document tells the same story
@@ -108,6 +110,15 @@ class Story:
         return self.cluster_id or self.document_id
 
 
+def related(a: Story, b: Story) -> bool:
+    """False when both stories are about companies and share none.
+
+    Exchange headlines are templates ("X Limited: INTERIM DIVIDEND - RS 1.25 PER SHARE"),
+    so two companies' filings can read alike without being one story.
+    """
+    return not (a.relevant and b.relevant) or bool(a.relevant & b.relevant)
+
+
 def score(
     current: Story, linked: Iterable[str], earlier: Iterable[Story]
 ) -> tuple[NoveltyResult, ...]:
@@ -123,7 +134,7 @@ def score(
     best: tuple[float, datetime, str, Story] | None = None
     for story in window:
         similarity = jaccard(own, tokens(story.title))
-        if similarity >= DUPLICATE:
+        if similarity >= DUPLICATE and related(current, story):
             key = (-similarity, story.first_seen_at, story.document_id, story)
             if best is None or key[:3] < best[:3]:
                 best = key
@@ -134,7 +145,8 @@ def score(
     in_cluster = [
         story
         for story in window
-        if story.cluster == cluster or jaccard(own, tokens(story.title)) >= DUPLICATE
+        if story.cluster == cluster
+        or (jaccard(own, tokens(story.title)) >= DUPLICATE and related(current, story))
     ]
 
     def novelty(count: int) -> int:

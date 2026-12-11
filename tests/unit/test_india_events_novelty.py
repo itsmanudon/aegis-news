@@ -173,3 +173,33 @@ def test_scorer_envelope():
     assert [row.entity_id for row in result.outputs] == [None, a, b]
     with pytest.raises(ValueError):
         NoveltyResult(cluster_id=document.document_id, earlier=0, novelty=101)
+
+
+def test_templated_filings_of_different_companies_are_not_one_story():
+    milk, patanjali = f"ent_{UUID(int=21)}", f"ent_{UUID(int=22)}"
+    first = story(
+        1,
+        0,
+        "Patanjali Foods Limited: INTERIM DIVIDEND - RS 1.25 PER SHARE",
+        relevant=[patanjali],
+        labels=["dividend"],
+    )
+    second = story(
+        2,
+        1,
+        "Milkfood Limited: INTERIM DIVIDEND - RS 1.25 PER SHARE",
+        relevant=[milk],
+        labels=["dividend"],
+    )
+    own, entity = score(second, [milk], [first])
+    assert (own.duplicate_of, own.novelty, entity.novelty) == (None, 100, 100)
+    # The same company's copy on the other exchange is one story.
+    again = story(
+        3,
+        2,
+        "Patanjali Foods Ltd: INTERIM DIVIDEND - RS 1.25 PER SHARE",
+        relevant=[patanjali],
+        labels=["dividend"],
+    )
+    own, entity = score(again, [patanjali], [first, second])
+    assert (own.duplicate_of, own.novelty, entity.novelty) == (first.document_id, 50, 50)

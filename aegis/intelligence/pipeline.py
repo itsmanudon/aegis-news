@@ -265,7 +265,13 @@ class AnalysisPipeline:
                 for output in from_row(row).outputs
                 if isinstance(output, IndiaEventResult)
             )
-            current = Story(document_id, document.first_seen_at, document.title, labels=labels)
+            current = Story(
+                document_id,
+                document.first_seen_at,
+                document.title,
+                relevant=frozenset(link.entity_id for link in links if link.relevance >= RELEVANT),
+                labels=labels,
+            )
             rows = session.execute(
                 select(DocumentRow.document_id, DocumentRow.first_seen_at, DocumentRow.title)
                 .where(
