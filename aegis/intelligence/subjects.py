@@ -4,13 +4,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Session
 
 from aegis.domain.models import NewsDocument
 from aegis.intelligence.linking import BodyMention, Subject
 from aegis.intelligence.resolution import match_keys
-from aegis.persistence.models import AssetMappingRow, EntityNameRow
+from aegis.persistence.models import AssetMappingRow, DocumentRow, EntityNameRow, IngestionRow
 from aegis.providers.persistence import ProviderArticleRow, ProviderEvidenceRow
 
 
@@ -23,13 +23,39 @@ class LinkingContext:
     isins: dict[str, str]
 
 
+def article_of(session: Session, document_id: str) -> ColumnElement[bool]:
+    """Which ``provider_articles`` row a document was made from.
+
+    ``document_id`` is written on that row only after the document's workflow has ended, so
+    the first analysis finds the row by the request it was submitted with: the source and
+    idempotency key, which are unique among ingestions. Only rows without a document are
+    looked up that way. A row that has one belongs to that document alone.
+    """
+    linked = ProviderArticleRow.document_id == document_id
+    submission = session.execute(
+        select(IngestionRow.source_id, IngestionRow.idempotency_key)
+        .join(DocumentRow, DocumentRow.ingestion_id == IngestionRow.ingestion_id)
+        .where(DocumentRow.document_id == document_id)
+    ).one_or_none()
+    if submission is None:
+        return linked
+    return or_(
+        linked,
+        and_(
+            ProviderArticleRow.document_id.is_(None),
+            ProviderArticleRow.source_id == submission.source_id,
+            ProviderArticleRow.request["idempotency_key"].as_string() == submission.idempotency_key,
+        ),
+    )
+
+
 def filing_of(session: Session, document_id: str) -> dict[str, Any] | None:
     """The filing metadata N1's collectors stored for this document, if it is a filing."""
     metadata: dict[str, Any]
     for metadata in session.scalars(
         select(ProviderEvidenceRow.metadata_value)
         .join(ProviderArticleRow, ProviderArticleRow.article_id == ProviderEvidenceRow.article_id)
-        .where(ProviderArticleRow.document_id == document_id)
+        .where(article_of(session, document_id))
         .order_by(ProviderEvidenceRow.acquired_at, ProviderEvidenceRow.evidence_key)
     ):
         filing: Any = metadata.get("filing")
