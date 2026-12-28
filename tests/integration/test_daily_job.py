@@ -264,3 +264,59 @@ async def test_india_feeds_run_behind_the_switch_and_rerun_without_duplicates(jo
     nse = second.india_run.outcomes[0]
     assert [f.status for f in nse.feeds] == [304] * 5 and nse.fetched == 0
     assert count(engine, DocumentRow.__table__) == 16
+
+
+async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_runs(job_settings):
+    """Every filing is stored in the first run; two are analysed in each."""
+    import httpx
+
+    from aegis.persistence.database import session_factory
+    from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds
+    from aegis.providers.persistence import ProviderStore
+    from tests.unit.test_india_feeds import Server
+
+    settings, engine = job_settings
+    settings = settings.model_copy(
+        update={
+            "job_india_enabled": True,
+            "job_india_providers": ["bse_filings"],
+            "job_india_analysis_limit": 2,
+        }
+    )
+    feeds = load_feeds(Path("data/feeds/india.json"))
+    store = ProviderStore(session_factory(engine))
+    server = Server()
+
+    async def poll():
+        # The second poll answers 304, so only the stored rows can supply the last filing.
+        async with httpx.AsyncClient(transport=httpx.MockTransport(server)) as client:
+            adapter = FeedProvider("bse_filings", feeds, FeedHttp(client, feeds, store), 50)
+            return await run(settings, {"bse_filings": adapter}, india_only=True)
+
+    first = await poll()
+    assert first.ok, first
+    assert first.india_run is not None
+    outcome = first.india_run.outcomes[0]
+    assert (outcome.fetched, outcome.submitted, outcome.deferred) == (3, 2, 1)
+    assert (first.completed, first.filings_resumed, first.filings_waiting) == (2, 0, 1)
+    assert first.warnings == ("1 stored filings wait for analysis",)
+    assert count(engine, ProviderArticleRow.__table__) == 3
+    assert count(engine, DocumentRow.__table__) == 2
+
+    second = await poll()
+    assert second.ok, second
+    assert (second.completed, second.filings_resumed, second.filings_waiting) == (1, 1, 0)
+    assert second.warnings == ()
+    assert count(engine, DocumentRow.__table__) == 3
+
+    # An analysis that never finished is picked up again without the feed.
+    with engine.begin() as connection:
+        connection.execute(
+            update(ProviderArticleRow.__table__)
+            .where(ProviderArticleRow.__table__.c.title.startswith("Mukka"))
+            .values(document_id=None)
+        )
+    third = await poll()
+    assert third.ok, third
+    assert (third.completed, third.filings_resumed) == (1, 1)
+    assert count(engine, DocumentRow.__table__) == 3

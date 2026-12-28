@@ -15,6 +15,10 @@ says. Design and reasons: stockviz-platform `docs/news-nlp-design-2026-12-11.md`
   NSE symbol or BSE scrip code when the item gives one, and the exchange's raw time text.
   This sits in the article's provider evidence as `filing` and `provider_category`:
   acquisition metadata, not an AI label. N2 maps the exchange categories to event types.
+- **All of it:** every filing the feed file does not exclude is stored. Publisher feeds
+  keep the first `AEGIS_JOB_INDIA_LIMIT` headlines. How a full day is analysed, and how
+  the job reports what it lost: [daily-job.md](daily-job.md), "Feed coverage" and "Filing
+  volume".
 - **Never:** the linked filing, PDF, XBRL file or article page, and no media. No article
   bodies are stored (`ExternalNewsRecord.body` is always empty for these feeds).
 - No keys, no paid APIs. Kite data never goes into Aegis.
@@ -102,6 +106,8 @@ publisher feed) and never touch the network: `tests/unit/test_india_feeds.py`, a
 end-to-end case in `tests/integration/test_daily_job.py`.
 
 ## Live run, 11 Dec 2026 (local database only)
+
+This run predates full coverage: every feed, exchange or publisher, was cut at 50 items.
 
 `python -m aegis.jobs.daily --india-only` at 09:50 UTC, `AEGIS_JOB_INDIA_LIMIT=50`, with
 Moneycontrol still on: exit 0, 259 documents analysed and signed, none failed.
