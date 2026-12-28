@@ -1,8 +1,18 @@
 """Near-duplicate clustering and novelty (N2b).
 
-Each document is compared with the documents Aegis first saw in the 24 hours before it
-(RavenPack's novelty window). Only earlier documents count, so a score never uses
-anything that arrived later.
+Each document is compared with the earlier documents of a 24-hour window (RavenPack's
+novelty window). Which of two is earlier (``before``, revision 2, issue #15):
+
+* **A story Aegis had already scored stays ahead** of one that was linked and typed only
+  afterwards, whatever time the late one claims. So a filing found a day late never
+  takes "first" from what Aegis had, and a second run gives the same order as the first.
+* **Otherwise by time:** when the exchange released it, for an NSE or BSE filing whose feed
+  has trusted times, else when Aegis first saw it. A publisher's own time is a claim and is
+  not used, nor is an exchange time after the moment Aegis saw the item.
+* **On a tie** NSE goes before BSE and both before news; then first seen, then the id.
+
+One poll reads a whole day of filings within minutes, so first-seen order inside it only
+says which feed was read first. Of two copies of a story exactly one is the first.
 
 * **Cluster.** A document whose headline nearly repeats an earlier one (word-set Jaccard
   0.6 or more, small words and numbers left out) joins that document's cluster, and
@@ -17,7 +27,7 @@ anything that arrived later.
   That joins the NSE and BSE copies of one announcement, which have different
   headlines, and the news stories that follow them.
 
-Revision 1 compares headlines, not embeddings: Aegis's baseline embeddings are hashed word
+It compares headlines, not embeddings: Aegis's baseline embeddings are hashed word
 counts, no better than the word sets. A sentence-embedding model can replace
 ``similarity`` in a later revision.
 """
@@ -104,10 +114,46 @@ class Story:
     cluster_id: str | None = None  # from its own novelty analysis; its id when absent
     relevant: frozenset[str] = field(default_factory=frozenset)  # entities at 75+
     labels: frozenset[str] = field(default_factory=frozenset)
+    venue: str | None = None  # XNSE or XBOM for an exchange filing
+    filed_at: datetime | None = None  # the exchange's time, when its feed is trusted
+    ready_at: datetime | None = None  # first linked and typed: others can compare with it
+    scored_at: datetime | None = None  # first given a novelty score
 
     @property
     def cluster(self) -> str:
         return self.cluster_id or self.document_id
+
+    @property
+    def at(self) -> datetime:
+        """The time the story is ordered by, never after Aegis saw it."""
+        return min(self.filed_at, self.first_seen_at) if self.filed_at else self.first_seen_at
+
+
+VENUES = {"XNSE": 0, "XBOM": 1}
+
+
+def before(a: Story, b: Story) -> bool:
+    """Whether ``a`` counts as earlier than ``b``. Never true both ways round."""
+    if a.scored_at and b.ready_at and a.scored_at < b.ready_at:
+        return True
+    if b.scored_at and a.ready_at and b.scored_at < a.ready_at:
+        return False
+    return order(a) < order(b)
+
+
+def order(story: Story) -> tuple[datetime, int, datetime, str]:
+    venue = VENUES.get(story.venue or "", len(VENUES))
+    return story.at, venue, story.first_seen_at, story.document_id
+
+
+def counts(story: Story, current: Story) -> bool:
+    """Whether ``story`` is an earlier story of ``current``'s window."""
+    return (
+        story.document_id != current.document_id
+        and current.first_seen_at - WINDOW <= story.first_seen_at
+        and current.at - WINDOW <= story.at
+        and before(story, current)
+    )
 
 
 def related(a: Story, b: Story) -> bool:
@@ -123,22 +169,16 @@ def score(
     current: Story, linked: Iterable[str], earlier: Iterable[Story]
 ) -> tuple[NoveltyResult, ...]:
     """The document's row, then one row per linked entity, sorted by entity id."""
-    window = [
-        story
-        for story in earlier
-        if story.document_id != current.document_id
-        and current.first_seen_at - WINDOW <= story.first_seen_at
-        and (story.first_seen_at, story.document_id) < (current.first_seen_at, current.document_id)
-    ]
+    window = [story for story in earlier if counts(story, current)]
     own = tokens(current.title)
-    best: tuple[float, datetime, str, Story] | None = None
+    best: tuple[float, tuple[datetime, int, datetime, str], Story] | None = None
     for story in window:
         similarity = jaccard(own, tokens(story.title))
         if similarity >= DUPLICATE and related(current, story):
-            key = (-similarity, story.first_seen_at, story.document_id, story)
-            if best is None or key[:3] < best[:3]:
+            key = (-similarity, order(story), story)
+            if best is None or key[:2] < best[:2]:
                 best = key
-    duplicate = best[3] if best else None
+    duplicate = best[2] if best else None
     cluster = duplicate.cluster if duplicate else current.document_id
     # The same story: in the cluster, or a near-duplicate headline whose own analysis
     # (an older document's) never named a cluster.
@@ -182,7 +222,7 @@ def score(
 
 class NoveltyScorer:
     def __init__(self) -> None:
-        self.spec = ModelSpec(backend="baseline", model_name="headline-novelty", revision="1")
+        self.spec = ModelSpec(backend="baseline", model_name="headline-novelty", revision="2")
 
     def score(
         self,
@@ -199,7 +239,7 @@ class NoveltyScorer:
             self.spec,
             score(current, linked, earlier),
             started,
-            {"novelty": "1"},
+            {"novelty": "2"},
             context={
                 "window_hours": WINDOW / timedelta(hours=1),
                 "duplicate": DUPLICATE,
