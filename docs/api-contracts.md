@@ -26,4 +26,4 @@ OpenAPI and JSON schemas are checked in under `schemas/`. Run `uv run python scr
 
 The implementation follows the official [Pydantic model guidance](https://docs.pydantic.dev/latest/concepts/models/) and [Next.js setup guidance](https://nextjs.org/docs/app/getting-started/installation); frontend lint is a separate CI step.
 
-The incremental feed for scheduled downstream consumers, `GET /api/v1/feed/documents`, is described in [feed.md](feed.md). Its `sentiment` analyses are a word-list baseline (macro-F1 0.39 on 16 cases) and must not be used as a research feature; contract v2 leaves them out.
+The incremental feed for scheduled downstream consumers, `GET /api/v1/feed/documents`, is described in [feed.md](feed.md). Its `sentiment` analyses are a word-list baseline (macro-F1 0.39 on 16 cases) and must not be used as a research feature; contract v2 leaves them out. What the news data can and cannot support in research: [research-data-card.md](research-data-card.md).

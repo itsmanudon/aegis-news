@@ -94,6 +94,8 @@ keys and reseeds. Logical content stays fixed; UUIDs/timestamps change. `stop` r
 data. Windows uses `python`/`pnpm.cmd`; macOS/Linux may use `python3`/`pnpm`.
 [5–8 minute demo, reset and platform guide](docs/phase6/demo-guide.md).
 
+Using Aegis output in a study? Read the [research data card](docs/research-data-card.md) first.
+
 ## Evaluation and performance
 
 The [CC0 Gold v3 Human set](ml/datasets/gold/README.md) is the canonical small reviewed
