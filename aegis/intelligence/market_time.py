@@ -52,6 +52,21 @@ HOLIDAYS: dict[int, frozenset[date]] = {
             date(2026, 12, 25),  # Christmas
         }
     ),
+    # NSE circular CMTR78111 of 22 Dec 2026. A one-hour Muhurat session is due on 29 Oct.
+    2027: frozenset(
+        {
+            date(2027, 1, 26),  # Republic Day
+            date(2027, 3, 10),  # Id-Ul-Fitr
+            date(2027, 3, 22),  # Holi
+            date(2027, 3, 26),  # Good Friday
+            date(2027, 4, 14),  # Dr. Baba Saheb Ambedkar Jayanti
+            date(2027, 4, 15),  # Shri Ram Navami
+            date(2027, 4, 19),  # Shri Mahavir Jayanti
+            date(2027, 5, 17),  # Bakri Eid
+            date(2027, 6, 16),  # Moharram
+            date(2027, 10, 29),  # Diwali Laxmi Pujan
+        }
+    ),
 }
 
 # Weekend days that traded the full 09:15 to 15:30 session. They count as trading days.

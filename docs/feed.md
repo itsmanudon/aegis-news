@@ -268,8 +268,8 @@ stored item waits for a later run, the wait is part of the lag.
 ### Calendar
 
 `aegis/intelligence/market_time.py` holds the holidays, taken from StockViz's
-`india_holidays.py`. **Only 2026 is listed.** A base time in another year gets null
-`session` and `tradable_from`, and so does `tradable_from` after the last open of 2026,
+`india_holidays.py`. **Only 2026 and 2027 are listed** (2027 from NSE circular CMTR78111). A base time in another year gets null
+`session` and `tradable_from`, and so does `tradable_from` after the last open of 2027,
 because the next open is in a year whose list is not known. The lag fields need no calendar.
 BSE items use the same hours and holidays: the exchanges publish one list.
 

@@ -64,17 +64,25 @@ def test_the_day_is_the_indian_one():
 
 
 def test_unknown_years_give_null_not_a_guess():
-    assert is_trading_day(date(2025, 6, 2)) is None and is_trading_day(date(2027, 1, 4)) is None
-    assert session_at(ist(1, 4, 10, year=2027)) is None
-    assert next_open(ist(1, 4, 8, year=2027)) is None
-    # The session on the last day of 2026 is known; the open after it is not.
-    assert next_open(ist(12, 31, 8)) == ist(12, 31, 9, 15)
-    assert session_at(ist(12, 31, 16)) == "post_close"
-    assert next_open(ist(12, 31, 16)) is None
+    assert is_trading_day(date(2025, 6, 2)) is None and is_trading_day(date(2028, 1, 4)) is None
+    assert session_at(ist(1, 4, 10, year=2028)) is None
+    assert next_open(ist(1, 4, 8, year=2028)) is None
+    # The session on the last day of 2027 is known; the open after it is not.
+    assert next_open(ist(12, 31, 8, year=2027)) == ist(12, 31, 9, 15, year=2027)
+    assert session_at(ist(12, 31, 16, year=2027)) == "post_close"
+    assert next_open(ist(12, 31, 16, year=2027)) is None
     # The lag needs no calendar.
-    timing = market_timing(ist(1, 1, 10, year=2027), ist(1, 4, 10, year=2027))
+    timing = market_timing(ist(1, 1, 10, year=2028), ist(1, 4, 10, year=2028))
     assert (timing.session, timing.tradable_from) == (None, None)
     assert (timing.observed_lag_seconds, timing.stale_on_arrival) == (3 * 86400, True)
+
+
+def test_the_2027_list_from_nses_circular():
+    assert next_open(ist(12, 31, 16)) == ist(1, 1, 9, 15, year=2027)  # New Year's Day trades
+    # 14 and 15 April 2027 are both holidays.
+    assert next_open(ist(4, 13, 16, year=2027)) == ist(4, 16, 9, 15, year=2027)
+    assert session_at(ist(3, 10, 10, year=2027)) == "non_trading_day"
+    assert len(HOLIDAYS[2027]) == 10
 
 
 def test_the_calendar_table_is_consistent():
