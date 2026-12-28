@@ -2,12 +2,14 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from aegis.domain.models import NewsDocument
+from aegis.entities.validity import PREFERENCE, valid_on
 from aegis.intelligence.linking import BodyMention, Subject
 from aegis.intelligence.resolution import match_keys
 from aegis.persistence.models import AssetMappingRow, EntityNameRow
@@ -56,20 +58,29 @@ def company_keys(company: str) -> set[str]:
     return set(match_keys(company)) | set(match_keys(expanded))
 
 
-def listed(session: Session, venue: str, identifier: str) -> set[str]:
+def listed(session: Session, venue: str, identifier: str, day: date | None) -> set[str]:
+    """The company that held a listing on ``day``, or holds it now without one."""
     return set(
         session.scalars(
-            select(AssetMappingRow.entity_id).where(
+            select(AssetMappingRow.entity_id)
+            .where(
                 AssetMappingRow.scheme == "exchange_symbol",
                 AssetMappingRow.venue == venue,
                 AssetMappingRow.identifier == identifier,
+                AssetMappingRow.valid_to.is_(None) if day is None else valid_on(day),
             )
+            .order_by(*PREFERENCE)
+            .limit(1)
         )
     )
 
 
-def filing_subject(session: Session, filing: dict[str, Any] | None) -> Subject | None:
+def filing_subject(
+    session: Session, filing: dict[str, Any] | None, day: date | None = None
+) -> Subject | None:
     """Scrip code first (exact), then the company name, then the NSE symbol as a hint.
+
+    Codes and symbols are read as they stood on ``day``, the filing's own.
 
     A name owned by several entities is settled by the symbol only when the symbol names
     one of them; otherwise the filing stays unlinked rather than guessed.
@@ -78,11 +89,11 @@ def filing_subject(session: Session, filing: dict[str, Any] | None) -> Subject |
         return None
     code = filing.get("scrip_code")
     if code:
-        found = listed(session, "XBOM", str(code))
+        found = listed(session, "XBOM", str(code), day)
         if len(found) == 1:
             return Subject(found.pop(), "scrip_code")
     symbol = filing.get("symbol")
-    by_symbol = listed(session, "XNSE", str(symbol)) if symbol else set()
+    by_symbol = listed(session, "XNSE", str(symbol), day) if symbol else set()
     company = filing.get("company")
     keys = company_keys(str(company)) if company else set()
     by_name = (

@@ -94,7 +94,8 @@ An invalid cursor, a timestamp without an offset, or both parameters together re
   hash and its own `available_at`. Ordered by `available_at`, then `analysis_id`.
 - **`entities`**: every entity the document resolved to, mapped to a listing or not, with
   its name, kind, the resolving analysis and the best resolution confidence.
-- **`instruments`**: one entry per asset mapping of an entity the document resolved to,
+- **`instruments`**: one entry per asset mapping of an entity the document resolved to that
+  may have held on the document's own day (`docs/instruments.md`, "Validity dates"),
   with the mapping's scheme, identifier and venue, the resolving analysis and the best
   resolution confidence. Entities with no mapping are not listed. A filtered feed still
   returns all of a document's instruments, not only the matching one. How entities and
@@ -127,7 +128,8 @@ when it was read.
 
 For a sync, read the feed without instrument filters, keep each bundle's `entities`, and
 read `GET /api/v1/assets/mappings` whole on every sync (the list is small). Join the two
-locally. A new mapping then applies to every document already held. The `instruments`
+locally, using a mapping's `valid_from` and `valid_to` when they are set: closed mappings
+stay in the list. A new mapping then applies to every document already held. The `instruments`
 field and the filters stay for one-off reads.
 
 ## Verifying a bundle offline

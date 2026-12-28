@@ -433,6 +433,32 @@
             "title": "Scheme",
             "type": "string"
           },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping held, in the exchange's calendar. Null: unknown.",
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping no longer held. Null: no end has been seen.",
+            "title": "Valid To"
+          },
           "venue": {
             "anyOf": [
               {
@@ -4919,7 +4945,7 @@
     },
     "/api/v1/assets/mappings": {
       "get": {
-        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.",
+        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.\n\nClosed mappings are included, with their dates, so a listing can appear more than once.\n``valid_on`` keeps those that may have held on a day; an unknown start passes.",
         "operationId": "mappings_api_v1_assets_mappings_get",
         "parameters": [
           {
@@ -4966,6 +4992,23 @@
                 }
               ],
               "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "valid_on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Valid On"
             }
           },
           {

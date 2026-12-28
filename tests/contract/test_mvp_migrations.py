@@ -4,7 +4,8 @@ from alembic.script import ScriptDirectory
 
 def test_one_merge_head_preserves_both_feature_parents():
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["feed_state_0001"]
+    assert script.get_heads() == ["mapping_validity_0001"]
+    assert script.get_revision("mapping_validity_0001").down_revision == "feed_state_0001"
     assert script.get_revision("feed_state_0001").down_revision == "withdrawals_0001"
     assert script.get_revision("withdrawals_0001").down_revision == "feed_xid_0001"
     assert script.get_revision("feed_xid_0001").down_revision == "provider_usage_0001"

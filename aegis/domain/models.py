@@ -1,5 +1,6 @@
 """Canonical v1 records. No application, infrastructure or financial-signal imports."""
 
+from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
@@ -128,11 +129,21 @@ class AssetMapping(DomainRecord):
     identifier: NonEmpty
     venue: NonEmpty | None = None
     created_at: AwareDatetime
+    valid_from: date | None = Field(
+        default=None,
+        description="First day the mapping held, in the exchange's calendar. Null: unknown.",
+    )
+    valid_to: date | None = Field(
+        default=None,
+        description="First day the mapping no longer held. Null: no end has been seen.",
+    )
 
     @model_validator(mode="after")
     def check_venue(self) -> Self:
         if self.scheme == "exchange_symbol" and self.venue is None:
             raise ValueError("exchange symbols require a venue")
+        if self.valid_from and self.valid_to and self.valid_from >= self.valid_to:
+            raise ValueError("valid_from must precede valid_to")
         return self
 
 

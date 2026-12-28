@@ -23,7 +23,7 @@ workflow stage and in `python -m aegis.jobs.reanalyse`. Code: `aegis/intelligenc
 
 | Field | Meaning |
 | --- | --- |
-| `isin` | From the entity's `isin` mapping (the company list). Null for companies with no Indian listing (Caterpillar, Goldman Sachs) |
+| `isin` | From the entity's `isin` mapping (the company list) valid on the document's own day ([instruments.md](instruments.md), "Validity dates"). Null for companies with no Indian listing (Caterpillar, Goldman Sachs) or none that day |
 | `relevance` | 0 is a passing mention, 100 the document's subject. Keep 75 and above for "this story is about the company" |
 | `basis` | `filing` (the company that filed it), `headline`, or `body` (only in the text) |
 | `method` | `scrip_code`, `company_name` or `symbol` for a filing; `headline_name` for the headline scan; `resolution` for the body |
@@ -43,7 +43,8 @@ with the document. The subject is found by, in order:
 3. the NSE symbol, a hint read from the attachment's file name: it settles a name that
    several entities share, or stands alone when the name finds nothing.
 
-Otherwise the filing stays unlinked rather than guessed.
+Otherwise the filing stays unlinked rather than guessed. Codes and symbols are read as they
+stood on the filing's day.
 
 **The headline.** Document text excludes the headline, so the linker scans it: every run of
 capitalised words is looked up among stored names and resolved with the resolver's rules.

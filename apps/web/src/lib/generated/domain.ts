@@ -348,6 +348,18 @@ export interface components {
              */
             scheme: "exchange_symbol" | "isin" | "provider_id";
             /**
+             * Valid From
+             * @description First day the mapping held, in the exchange's calendar. Null: unknown.
+             * @default null
+             */
+            valid_from: string | null;
+            /**
+             * Valid To
+             * @description First day the mapping no longer held. Null: no end has been seen.
+             * @default null
+             */
+            valid_to: string | null;
+            /**
              * Venue
              * @default null
              */
