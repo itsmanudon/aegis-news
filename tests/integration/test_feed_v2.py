@@ -164,6 +164,7 @@ def test_v2_carries_links_event_novelty_and_entity_tone(signed):
             "novelty": 50,
             "earlier": 1,
             "analysis_id": identity("ana", 30),
+            "available_at": "2026-01-09T07:00:00Z",
             "sentiment": {
                 "label": "positive",
                 "score": 0.8,
@@ -183,6 +184,7 @@ def test_v2_carries_links_event_novelty_and_entity_tone(signed):
             "novelty": None,
             "earlier": None,
             "analysis_id": identity("ana", 30),
+            "available_at": "2026-01-09T07:00:00Z",
             "sentiment": None,
         },
     ]

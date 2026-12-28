@@ -70,7 +70,7 @@ API still never mints tokens: it is given a public key and validates as above.
 
 The token carries `idtyp: "app"`, `client_id`, `sub` equal to the client id and
 only the scopes named. Give a feed consumer `feed:read` alone: that scope reaches
-`GET /api/v1/feed/documents` and `GET /api/v1/assets/mappings`, and no route that
+the feed routes (`docs/feed.md`) and `GET /api/v1/assets/mappings`, and no route that
 returns article text, media or a write. Lifetime defaults to 15 minutes and
 cannot exceed `AEGIS_OIDC_MAX_TOKEN_LIFETIME`. A consumer that runs on a schedule
 mints a fresh token per run. There is no revocation list: to cut a consumer off,

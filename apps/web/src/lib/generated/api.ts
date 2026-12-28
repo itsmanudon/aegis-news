@@ -708,6 +708,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/documents/{document_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Runs
+         * @description Every signed run of one document, oldest first, with the analyses each signed.
+         *
+         *     A feed bundle is the latest run only. The last run at ``as_of`` is what the feed said
+         *     about the document then. Without ``as_of``, now. The feed's rules hold: no article
+         *     text, no publisher on hold, and only times for a withdrawn document.
+         */
+        get: operations["document_runs_api_v2_documents__document_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/feed/documents": {
         parameters: {
             query?: never;
@@ -1514,10 +1538,17 @@ export interface components {
          *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75
          *     and above for "about this company". ``novelty`` is this company's novelty for the
          *     story (100 for the first story, halving with each earlier one), when scored.
+         *     ``available_at`` is when the ``entity_link`` analysis that made the link was available:
+         *     a reader that must not look ahead drops links with a later one.
          */
         FeedLink: {
             /** Analysis Id */
             analysis_id: string;
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
             /**
              * Basis
              * @enum {string}
@@ -1633,6 +1664,37 @@ export interface components {
             pagination: components["schemas"]["CursorPagination"];
             /** Resume Cursor */
             resume_cursor: string;
+        };
+        /**
+         * FeedRun
+         * @description One signed run of a document: the analyses it signed and v2's fields from them.
+         *
+         *     The feed served exactly this from ``manifest.signed_at`` until the next run was signed.
+         */
+        FeedRun: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            manifest: components["schemas"]["FeedManifest"];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+        };
+        /**
+         * FeedRunsResponse
+         * @description A document's signed runs up to ``as_of``, oldest first.
+         */
+        FeedRunsResponse: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Data */
+            data: components["schemas"]["FeedRun"][];
+            meta: components["schemas"]["ResponseMeta"];
+            pagination: components["schemas"]["CursorPagination"];
+            withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
         };
         /**
          * FeedTone
@@ -4277,6 +4339,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SingleResponse_DocumentIntelligenceV2_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_runs_api_v2_documents__document_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedRunsResponse"];
                 };
             };
             /** @description Unprocessable Entity */
