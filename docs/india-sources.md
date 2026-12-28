@@ -69,7 +69,9 @@ Publisher terms pages were not fetched: the rule is feeds and exchange lists onl
 NSE and BSE write times as `11-Dec-2026 14:56:47` (also `02-May-2026 16:46`) in India
 Standard Time with no zone; they are converted to UTC. Publisher feeds use RFC 822 or ISO
 8601; a time without a zone is read as IST. `published_at` stays the source's claim;
-consumers filter on `available_at`.
+consumers filter on `available_at`. It can be months old: the insider-trading feed read on
+11 Dec 2026 listed filings of 2 May. Read contract v2 gives the lag, a `stale_on_arrival`
+flag and the first NSE open after Aegis had the item ([feed.md](feed.md), "Market timing").
 
 ## Headlines built for filings
 

@@ -1071,7 +1071,8 @@ export interface components {
         /**
          * DocumentIntelligenceV2
          * @description Read contract v2: v1's bundle without sentiment analyses (and their provenance),
-         *     plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses.
+         *     plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses, and
+         *     the feed's market timing fields.
          */
         DocumentIntelligenceV2: {
             /** Analyses */
@@ -1089,9 +1090,29 @@ export interface components {
             /** Mentions */
             mentions: components["schemas"]["EntityMention"][];
             novelty: components["schemas"]["FeedNovelty"] | null;
+            /**
+             * Observed Lag Seconds
+             * @description first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.
+             */
+            observed_lag_seconds?: number | null;
             /** Provenance */
             provenance: components["schemas"]["ProvenanceRecord"][];
+            /**
+             * Session
+             * @description NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.
+             */
+            session?: ("pre_open" | "regular" | "post_close" | "non_trading_day") | null;
             source: components["schemas"]["Source"];
+            /**
+             * Stale On Arrival
+             * @description Whether the observed lag is above 48 hours. Null without a published_at.
+             */
+            stale_on_arrival?: boolean | null;
+            /**
+             * Tradable From
+             * @description First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.
+             */
+            tradable_from?: string | null;
         };
         /** EmbeddingResult */
         EmbeddingResult: {
@@ -1469,6 +1490,7 @@ export interface components {
          * @description A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and
          *     ``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses
          *     are in ``analyses`` too, so a consumer can check them against the signed manifest.
+         *     The market timing fields are derived from the document's times and are not signed.
          */
         FeedItemV2: {
             /** Analyses */
@@ -1486,7 +1508,27 @@ export interface components {
             /** Manifests */
             manifests: components["schemas"]["FeedManifest"][];
             novelty: components["schemas"]["FeedNovelty"] | null;
+            /**
+             * Observed Lag Seconds
+             * @description first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.
+             */
+            observed_lag_seconds?: number | null;
+            /**
+             * Session
+             * @description NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.
+             */
+            session?: ("pre_open" | "regular" | "post_close" | "non_trading_day") | null;
             source: components["schemas"]["Source"];
+            /**
+             * Stale On Arrival
+             * @description Whether the observed lag is above 48 hours. Null without a published_at.
+             */
+            stale_on_arrival?: boolean | null;
+            /**
+             * Tradable From
+             * @description First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.
+             */
+            tradable_from?: string | null;
             withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
         };
         /** FeedKey */

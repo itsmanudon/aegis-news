@@ -2,9 +2,13 @@
 never document-level sentiment."""
 # ruff: noqa: F811 -- pytest imports the fixtures by name.
 
-import pytest
+from datetime import UTC, datetime
 
-from aegis.persistence.models import AnalysisRow, SourceRow
+import pytest
+from sqlalchemy import update
+
+from aegis.persistence.models import AnalysisRow, AssetMappingRow, DocumentRow, SourceRow
+from aegis.providers.persistence import ProviderArticleRow, ProviderEvidenceRow
 from tests.integration.test_feed import (  # noqa: F401
     FEED,
     analysis,
@@ -254,3 +258,100 @@ def test_document_intelligence_v2_keeps_only_entity_tone(signed):
     assert data["links"][0]["sentiment"]["label"] == "positive"
     assert data["india_event"]["label"] == "results"
     assert data["novelty"]["novelty"] == 100
+
+
+TIMING = ("session", "tradable_from", "observed_lag_seconds", "stale_on_arrival")
+
+
+def timing(item):
+    return tuple(item[field] for field in TIMING)
+
+
+def filing(session, doc, venue):
+    """What N1's collectors store for an exchange filing."""
+    key = f"filing-{doc}"
+    session.add(
+        ProviderArticleRow(
+            article_id=key,
+            source_id=identity("src", 1),
+            document_id=identity("doc", doc),
+            request={},
+            title="Original Synthetic Filing",
+            acquired_at=at(3),
+        )
+    )
+    session.flush()
+    session.add(
+        ProviderEvidenceRow(
+            evidence_key=key,
+            article_id=key,
+            provider="nse_filings",
+            metadata_value={"filing": {"venue": venue}} if venue else {},
+            acquired_at=at(3),
+        )
+    )
+
+
+def test_market_timing_is_for_nse_and_bse_documents_only(signed):
+    client, repository = signed
+    # Atlas Labs is listed on Nasdaq only, and nothing here is an exchange filing.
+    assert {timing(item) for item in client.get(FEED_V2).json()["data"]} == {(None,) * 4}
+    with repository.sessions.begin() as session:
+        # Document 2 (first seen Saturday 3 Jan 2026, 05:30 IST) is an NSE filing the
+        # exchange dated months earlier; 3 (Sunday 4 Jan) a BSE filing without a trusted
+        # time; 5 came from a keyed provider.
+        filing(session, 2, "XNSE")
+        filing(session, 3, "XBOM")
+        filing(session, 5, None)
+        for doc, published in ((2, datetime(2025, 8, 1, 6, tzinfo=UTC)), (3, None)):
+            session.execute(
+                update(DocumentRow)
+                .where(DocumentRow.document_id == identity("doc", doc))
+                .values(published_at=published)
+            )
+    first, second, third, fifth = client.get(FEED_V2).json()["data"]
+    monday = "2026-01-05T03:45:00Z"
+    lag = int((at(3) - datetime(2025, 8, 1, 6, tzinfo=UTC)).total_seconds())
+    assert timing(second) == ("non_trading_day", monday, lag, True)
+    assert second["document"]["published_at"] == "2025-08-01T06:00:00Z"
+    assert timing(third) == ("non_trading_day", monday, None, None)
+    assert timing(first) == timing(fifth) == (None,) * 4
+
+
+@pytest.mark.parametrize("entity", [1, 2])
+def test_a_company_listed_in_india_gives_its_documents_market_timing(signed, entity):
+    client, repository = signed
+    with repository.sessions.begin() as session:
+        session.add(
+            AssetMappingRow(
+                mapping_id=identity("map", 2),
+                entity_id=identity("ent", entity),
+                scheme="exchange_symbol",
+                identifier="500000",
+                venue="XBOM",
+                created_at=at(1),
+            )
+        )
+    first, *rest = client.get(FEED_V2).json()["data"]
+    # First seen on Friday 2 Jan 2026 at 05:30 IST.
+    expected = ("pre_open", "2026-01-02T03:45:00Z", 0, False)
+    assert timing(first) == expected
+    assert {timing(item) for item in rest} == {(None,) * 4}
+    path = f"/api/v2/documents/{identity('doc', 1)}/intelligence"
+    assert timing(client.get(path).json()["data"]) == expected
+    # v1 carries none of it, on either route.
+    assert not set(TIMING) & set(client.get(FEED).json()["data"][0])
+    assert not set(TIMING) & set(client.get(path.replace("v2", "v1")).json()["data"])
+
+
+def test_a_withdrawn_filing_has_no_market_timing(signed):
+    client, repository = signed
+    with repository.sessions.begin() as session:
+        filing(session, 2, "XNSE")
+        session.execute(
+            update(DocumentRow)
+            .where(DocumentRow.document_id == identity("doc", 2))
+            .values(withdrawn_at=at(20), withdrawal_reason="publisher takedown")
+        )
+    tombstone = client.get(FEED_V2).json()["data"][1]
+    assert tombstone["withdrawal"] and timing(tombstone) == (None,) * 4
