@@ -58,6 +58,9 @@ Position = tuple[int, str]
 START: Position = (-1, "")
 # Analyses a consumer stores. Extraction outputs quote the article and embeddings are
 # large, so neither is returned; event extraction only supplies each event's type.
+#
+# v1's sentiment is the word-list baseline (macro-F1 0.39 on 16 cases), kept only because v1
+# is frozen. It must not be used as a research feature: docs/feed.md, "v1 sentiment".
 FEED_ANALYSES = ("topic", "sentiment", "entity_resolution")
 CURSOR_MAXIMUM = 4096
 

@@ -154,6 +154,13 @@ class TopicResult(DomainRecord):
 
 
 class SentimentResult(DomainRecord):
+    """A sentiment prediction. The analysis's ``model_name`` says how far to trust it.
+
+    ``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a
+    fixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a
+    research feature. ``aegis-tone/...`` is the entity tone model of read contract v2.
+    """
+
     result_type: Literal["sentiment"] = "sentiment"
     label: Literal["positive", "neutral", "negative", "mixed"]
     score: float = Field(ge=-1, le=1, allow_inf_nan=False)
