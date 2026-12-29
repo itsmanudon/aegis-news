@@ -16,7 +16,7 @@ from aegis.contracts.api import (
     ResponseMeta,
     SingleResponse,
 )
-from aegis.contracts.feed import FeedIndiaEvent, FeedLink, FeedNovelty
+from aegis.contracts.feed import FeedIndiaEvent, FeedLink, FeedNovelty, MarketTiming
 from aegis.domain.models import (
     AnalysisResult,
     Entity,
@@ -29,6 +29,7 @@ from aegis.domain.models import (
     Source,
 )
 from aegis.ingestion.repository import document_value, object_value, source_value
+from aegis.intelligence.market_time import india_linked, market_timing
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import AnalysisPipeline, event_value, record
 from aegis.intelligence.signals import is_entity_tone, link_entity_ids, signals
@@ -69,9 +70,10 @@ class DocumentIntelligence(BaseModel):
     provenance: tuple[ProvenanceRecord, ...]
 
 
-class DocumentIntelligenceV2(DocumentIntelligence):
+class DocumentIntelligenceV2(DocumentIntelligence, MarketTiming):
     """Read contract v2: v1's bundle without sentiment analyses (and their provenance),
-    plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses."""
+    plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses, and
+    the feed's market timing fields."""
 
     links: tuple[FeedLink, ...]
     india_event: FeedIndiaEvent | None
@@ -405,10 +407,18 @@ def intelligence_v2(
                 select(EntityRow).where(EntityRow.entity_id.in_(link_entity_ids(analyses)))
             )
         }
+        entities = {str(e.entity_id) for e in bundle.entities} | link_entity_ids(analyses)
+        indian = india_linked(session, {document_id: entities}, as_of)
     links, india_event, novelty = signals(analyses, names)
+    timing = (
+        market_timing(bundle.document.published_at, bundle.document.first_seen_at)
+        if indian
+        else MarketTiming()
+    )
     return SingleResponse(
         data=DocumentIntelligenceV2(
             **bundle.model_dump(exclude={"analyses", "provenance"}),
+            **timing.model_dump(),
             analyses=analyses,
             provenance=tuple(p for p in bundle.provenance if p.analysis_id not in dropped),
             links=links,

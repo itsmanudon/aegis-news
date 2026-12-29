@@ -163,7 +163,8 @@ events rest on the authenticated transport.
 
 A consumer that must not look ahead should order and filter by `available_at`, never by
 `published_at`, and should treat each analysis as known from that analysis's own
-`available_at`.
+`available_at`. For Indian documents, v2's `tradable_from` gives day zero; see "Market
+timing".
 
 ## Migration
 
@@ -213,6 +214,9 @@ What v2 changes:
   `rule`, `category`, `analysis_id`), or null. See `docs/event-taxonomy.md`.
 - **`novelty`**: the document's near-duplicate cluster (`cluster_id`, `duplicate_of`,
   `similarity`, `earlier`, `novelty`, `analysis_id`), or null.
+- **`session`, `tradable_from`, `observed_lag_seconds`, `stale_on_arrival`** (28 Dec 2026,
+  additive): when an NSE- or BSE-linked document could first be acted on. See "Market
+  timing" below.
 - `meta.api_version` is `"v2"`.
 
 What stays as v1: the parameters (`limit`, `cursor`, `since`, `mapped`, `scheme`,
@@ -222,3 +226,66 @@ events and manifests, and the publisher hold below. **Cursors are shared**: a v1
 The routes are in `schemas/openapi/v1.json` beside v1's (one OpenAPI document for the
 service). `tests/integration/test_feed_v2.py` asserts all of this. Recorded responses for
 StockViz are in `stockviz-platform/docs/contracts/recorded/v2-*.json`.
+
+## Market timing
+
+Four optional fields on each v2 feed item and on the v2 document route (issues #10 and
+#11). They are null unless the document is linked to NSE or BSE: a filing from either
+exchange, or a document with a resolved or linked company listed on `XNSE` or `XBOM`. They
+are null on a withdrawal. v1 does not carry them.
+
+| Field | Meaning |
+| --- | --- |
+| `session` | Where the base time falls at NSE: `pre_open` (before 09:15 IST on a trading day), `regular` (09:15 up to 15:30), `post_close` (15:30 or later) or `non_trading_day` |
+| `tradable_from` | The first full-session NSE open, 09:15 IST, strictly after the base time, in UTC. An item known exactly at 09:15:00 gets the next day's open |
+| `observed_lag_seconds` | `first_seen_at` minus `published_at`. Negative when the source's time is after Aegis saw the item. Null without a `published_at` |
+| `stale_on_arrival` | The lag is above 48 hours. Null without a `published_at` |
+
+**The base time is the later of `published_at` and `first_seen_at`.** `published_at` stays
+the source's claim, unchanged, and it can be months old: NSE's insider-trading feed of
+11 Dec 2026 still listed filings of 2 May. `first_seen_at` is when Aegis recorded the item.
+An item is never placed before Aegis had it, nor before the source says it was out. Without
+a trusted `published_at` (NSE corporate actions) the base is `first_seen_at`.
+
+So `session` says when Aegis knew, not when the exchange released the filing. The daily job
+polls at 03:00 IST, so most items are `pre_open` or `non_trading_day` whatever hour the
+company filed at. `first_seen_at` is stamped when an item is submitted for analysis; if a
+stored item waits for a later run, the wait is part of the lag.
+
+### Day zero for research
+
+- **Use the session that opens at `tradable_from`.** Never use `published_at`: it can put
+  day zero months before anyone reading Aegis could act.
+- **When it trades on what Aegis computed** (links, event type, tone), use the first open
+  after the latest of `published_at`, `first_seen_at` and `available_at`. That is
+  `tradable_from` unless signing finished after that open.
+- **Leave out `stale_on_arrival` items** from event studies, or study them apart: the market
+  may have had the news long before.
+- **A null `tradable_from` is unknown.** Drop the item; do not fall back to `published_at`.
+- The market may already have moved between the filing and `tradable_from`. The fields say
+  when a reader of Aegis could act, not when prices reacted.
+
+### Calendar
+
+`aegis/intelligence/market_time.py` holds the holidays, taken from StockViz's
+`india_holidays.py`. **Only 2026 and 2027 are listed** (2027 from NSE circular CMTR78111). A base time in another year gets null
+`session` and `tradable_from`, and so does `tradable_from` after the last open of 2027,
+because the next open is in a year whose list is not known. The lag fields need no calendar.
+BSE items use the same hours and holidays: the exchanges publish one list.
+
+Special sessions:
+
+- A weekend day with a full 09:15 to 15:30 session is a trading day (Budget Sunday,
+  1 Feb 2026).
+- Diwali Muhurat (one hour; Sunday 8 Nov in 2026) and short Saturday sessions, such as
+  disaster-recovery drills, are not. Those days are `non_trading_day` and `tradable_from`
+  passes over them.
+
+**Each year, add the exchanges' list** to `HOLIDAYS` when it is published (usually November
+or December), and any holiday announced during the year. The fields are computed when the
+feed is read, so an added list applies to every document at once, but the cursor does not
+bring back documents a consumer already holds. After a calendar change a consumer re-reads
+from `since`, or computes the open itself.
+
+The fields are not in the signed manifest. A consumer can recompute them from
+`published_at` and `first_seen_at`, which rest on the authenticated transport.

@@ -187,10 +187,39 @@ class FeedNovelty(Contract):
     analysis_id: AnalysisId
 
 
-class FeedItemV2(Contract):
+class MarketTiming(Contract):
+    """When the document could first be acted on at NSE (issues #10 and #11).
+
+    Computed at read time by ``aegis.intelligence.market_time``; not signed. All null for a
+    document not linked to NSE or BSE. docs/feed.md, "Market timing".
+    """
+
+    session: Literal["pre_open", "regular", "post_close", "non_trading_day"] | None = Field(
+        default=None,
+        description="NSE session at the later of published_at and first_seen_at. Null when"
+        " that year's holidays are unknown.",
+    )
+    tradable_from: AwareDatetime | None = Field(
+        default=None,
+        description="First full-session NSE open (09:15 IST) after the later of published_at"
+        " and first_seen_at. Null when finding it needs a year whose holidays are unknown.",
+    )
+    observed_lag_seconds: int | None = Field(
+        default=None,
+        description="first_seen_at minus published_at. Negative when the source's time is"
+        " after Aegis saw the item. Null without a published_at.",
+    )
+    stale_on_arrival: bool | None = Field(
+        default=None,
+        description="Whether the observed lag is above 48 hours. Null without a published_at.",
+    )
+
+
+class FeedItemV2(MarketTiming):
     """A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and
     ``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses
-    are in ``analyses`` too, so a consumer can check them against the signed manifest."""
+    are in ``analyses`` too, so a consumer can check them against the signed manifest.
+    The market timing fields are derived from the document's times and are not signed."""
 
     document: FeedDocument
     source: Source
