@@ -83,6 +83,11 @@ def stable_id(prefix: str, identity: str) -> str:
     return f"{prefix}_{uuid5(NAMESPACE_URL, identity)}"
 
 
+def signature_id(run_key: str) -> str:
+    """The provenance record of the document a run signed. It exists only once signed."""
+    return stable_id("prov", f"{run_key}:document")
+
+
 def record[T: BaseModel](model: type[T], row: Any) -> T:
     return model.model_validate({k: getattr(row, k) for k in model.model_fields})
 
@@ -545,7 +550,7 @@ class AnalysisPipeline:
             raise ValueError("raw content integrity failure")
         with self.repository.sessions.begin() as session:
             IngestionRepository.lock(session, f"provenance:{run_key}")
-            provenance_id = stable_id("prov", f"{run_key}:document")
+            provenance_id = signature_id(run_key)
             existing = session.get(ProvenanceRow, provenance_id)
             if existing:
                 return provenance_id

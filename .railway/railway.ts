@@ -107,7 +107,7 @@ export default defineRailway(() => {
       AEGIS_JOB_LIMIT: preserve(),
       AEGIS_JOB_PROVIDERS: preserve(),
       AEGIS_JOB_QUERY: preserve(),
-      AEGIS_JOB_TIMEOUT_SECONDS: "1200",
+      AEGIS_JOB_TIMEOUT_SECONDS: "1500",
       // Indian exchange filings: off. To switch them on, load the company list
       // first (docs/daily-job.md), then change "false" here and apply. These are
       // written out, not preserved, so this file says what production does: a value

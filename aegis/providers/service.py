@@ -1,6 +1,7 @@
 """Manual provider runs stage metadata and use the authenticated ingestion HTTP API."""
 
 import asyncio
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -100,6 +101,7 @@ class ProviderRunner:
         *,
         resubmit_unfinished: bool = False,
         filing_budget: int | None = None,
+        filing_deadline: float | None = None,
     ) -> None:
         self.settings, self.store, self.metrics = settings, store, metrics
         # The daily job's Temporal server forgets every workflow when it stops, so an
@@ -108,6 +110,10 @@ class ProviderRunner:
         # How many more filings this runner may submit for analysis; None is no limit.
         # A filing past it is stored and left for a later run.
         self.filing_budget = filing_budget
+        # When, on time.monotonic, to stop submitting filings: they are still stored.
+        self.filing_deadline = filing_deadline
+        # Submitted by this runner. An item a feed lists twice is not submitted twice.
+        self.sent: set[str] = set()
         self.lock = asyncio.Lock()
 
     def key(self, provider: str) -> str:
@@ -141,15 +147,19 @@ class ProviderRunner:
         """Take one place in the filing budget. Only exchange filings have one."""
         if self.filing_budget is None or provider not in FILING_PROVIDERS:
             return True
-        if self.filing_budget == 0:
+        if self.filing_budget == 0 or self.out_of_time():
             return False
         self.filing_budget -= 1
         return True
+
+    def out_of_time(self) -> bool:
+        return self.filing_deadline is not None and time.monotonic() >= self.filing_deadline
 
     async def submit(self, row: ProviderArticleRow, gateway: Gateway) -> str:
         result = await gateway.request("POST", "/api/v1/ingestions", row.request)
         workflow_id: str = result["workflow_id"]
         await asyncio.to_thread(self.store.submitted, row.article_id, workflow_id)
+        self.sent.add(workflow_id)
         return workflow_id
 
     async def resume_filings(
@@ -163,6 +173,8 @@ class ProviderRunner:
             for row in await asyncio.to_thread(
                 self.store.unfinished_filings, datetime.now(UTC), submitted, self.filing_budget
             ):
+                if self.out_of_time():
+                    break
                 resumed.append(await self.submit(row, gateway))
         except Exception as exc:
             return tuple(resumed), type(exc).__name__
@@ -254,7 +266,11 @@ class ProviderRunner:
                                 retry = (
                                     row.workflow_id is None
                                     or options.retry_failed
-                                    or (self.resubmit_unfinished and row.document_id is None)
+                                    or (
+                                        self.resubmit_unfinished
+                                        and row.document_id is None
+                                        and row.workflow_id not in self.sent
+                                    )
                                 )
                                 if retry and not self.may_submit(name):
                                     deferred.add(row.article_id)

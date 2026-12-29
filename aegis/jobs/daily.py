@@ -19,9 +19,11 @@ import logging
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,7 +33,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, computed_field
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.client import Client
-from temporalio.service import RPCError, RPCStatusCode
+from temporalio.service import RPCError
 from temporalio.testing import WorkflowEnvironment
 
 from aegis.domain.ids import new_id
@@ -41,6 +43,7 @@ from aegis.ingestion.repository import IngestionRepository
 from aegis.ingestion.runtime import make_service
 from aegis.ingestion.submissions import TemporalSubmissions
 from aegis.intelligence import subjects
+from aegis.intelligence.pipeline import signature_id
 from aegis.jobs.company_queries import company_queries, load_seeds, todays_queries
 from aegis.normalization.article import parse_article
 from aegis.observability.logging import configure_logging
@@ -64,6 +67,12 @@ logger = logging.getLogger("aegis.jobs.daily")
 EXPECTED_SKIPS = frozenset({"daily_budget_reached"})
 # A feed that keeps less than this share of the items it should is reported.
 MIN_COVERAGE = 0.95
+# Following the workflows (wait_for): how often to look, and how long to try Temporal.
+POLL_SECONDS = 2.0
+RPC_TIMEOUT = timedelta(seconds=15)
+MAX_BACKOFF = 30.0
+MAX_REFUSALS = 8  # in a row with nothing finishing: about two minutes of waits
+SUBMIT_BACKOFF = (1.0, 2.0, 4.0, 8.0)
 
 
 class JobReport(BaseModel):
@@ -87,7 +96,12 @@ class JobReport(BaseModel):
     coverage_strict: bool = False
     completed: int = 0
     already_done: int = 0
+    # Workflows that ended without a signed document. Nothing else is a failure.
     failed: tuple[str, ...] = ()
+    # Not finished when the job reached its time limit. The next run continues them.
+    still_running: int = 0
+    # Set when Temporal stayed out of reach and the wait was given up.
+    temporal_error: str | None = None
 
     def feed_shortfalls(self, providers: Collection[str] = FEED_PROVIDERS) -> tuple[str, ...]:
         """One line per feed of these providers that lost items or could not be read."""
@@ -124,7 +138,12 @@ class JobReport(BaseModel):
             if self.filings_waiting
             else ()
         )
-        return no_list + self.feed_shortfalls() + waiting
+        running = (
+            (f"{self.still_running} articles still running when the job ended, not failed",)
+            if self.still_running
+            else ()
+        )
+        return no_list + self.feed_shortfalls() + waiting + running
 
     @property
     def ok(self) -> bool:
@@ -138,6 +157,7 @@ class JobReport(BaseModel):
             and not self.failed
             and self.company_error is None
             and self.india_error is None
+            and self.temporal_error is None
             and not (self.coverage_strict and self.feed_shortfalls(FILING_PROVIDERS))
         )
 
@@ -165,6 +185,13 @@ class DirectGateway:
             parse_article(decode_content(request), request.content_type)
             for media in request.media:
                 decode_media(media)
+            for delay in SUBMIT_BACKOFF:
+                try:
+                    return await self.submissions.submit(request)
+                except RPCError as exc:
+                    # Safe to repeat: the workflow id comes from the article.
+                    logger.warning("temporal_submit_retry: %s", exc.status.name)
+                    await asyncio.sleep(delay)
             return await self.submissions.submit(request)
         raise ValueError(f"unsupported gateway call {method} {path}")
 
@@ -201,39 +228,72 @@ def temporal_cli(settings: Settings) -> str:
     return found
 
 
+def link_signed(store: ProviderStore, workflow_ids: Collection[str]) -> set[str]:
+    """The workflows among these whose document is analysed and signed, now linked to it."""
+    return store.link_signed({w: signature_id(w) for w in workflow_ids})
+
+
+async def ended_badly(client: Client) -> set[str]:
+    """Every workflow of this job's own server that ended without completing."""
+    query = 'ExecutionStatus IN ("Failed", "TimedOut", "Terminated", "Canceled")'
+    return {w.id async for w in client.list_workflows(query, rpc_timeout=RPC_TIMEOUT)}
+
+
+@dataclass(frozen=True)
+class Waited:
+    completed: int = 0
+    already_done: int = 0
+    failed: tuple[str, ...] = ()
+    running: tuple[str, ...] = ()
+    # Why the wait was given up before its deadline: Temporal stayed out of reach.
+    error: str | None = None
+
+
 async def wait_for(
-    client: Client, store: ProviderStore, workflow_ids: Collection[str], timeout: float
-) -> tuple[int, int, tuple[str, ...]]:
-    """Wait for every workflow. Returns (completed, already done, failed)."""
-    completed = already = 0
-    failed: list[str] = []
+    client: Client, store: ProviderStore, workflow_ids: Collection[str], deadline: float
+) -> Waited:
+    """Follow the workflows until all have ended or ``deadline`` (time.monotonic) passes.
 
-    async def one(workflow_id: str) -> None:
-        nonlocal completed, already
-        try:
-            result = await client.get_workflow_handle(workflow_id).result()
-        except RPCError as exc:
-            # Submitted by an earlier run that finished; this server never saw it.
-            done = await asyncio.to_thread(store.document_for_workflow, workflow_id)
-            if exc.status == RPCStatusCode.NOT_FOUND and done is not None:
-                already += 1
-                return
-            failed.append(workflow_id)
-            return
-        except Exception:
-            failed.append(workflow_id)
-            return
-        await asyncio.to_thread(store.completed, workflow_id, result["document_id"])
-        completed += 1
-
-    try:
-        async with asyncio.timeout(timeout):
-            await asyncio.gather(*(one(w) for w in workflow_ids))
-    except TimeoutError:
-        logger.error("daily_job_timeout")
-        done = set(failed)
-        failed.extend(w for w in workflow_ids if w not in done)
-    return completed, already, tuple(sorted(set(failed)))
+    What a filing's state is comes from what is stored, never from the wait. It is done when
+    its document is signed, and failed only when Temporal says its workflow ended without
+    that. Anything else is still running. One small request every few seconds asks for the
+    failures. The job used to hold one long request per workflow, and with hundreds of them
+    on one connection the client's HTTP/2 library closed it after about four minutes
+    ("too_many_data_frames"), so finished filings were counted as failed.
+    """
+    already = await asyncio.to_thread(store.finished, workflow_ids)
+    pending = set(workflow_ids) - already
+    completed = refusals = 0
+    failed: set[str] = set()
+    error: str | None = None
+    ask_at = 0.0
+    while pending:
+        bad: set[str] = set()
+        if time.monotonic() >= ask_at:
+            try:
+                bad = pending & await ended_badly(client)
+                refusals, ask_at = 0, 0.0
+            except RPCError as exc:
+                # The client reconnects by itself on its next request.
+                refusals += 1
+                ask_at = time.monotonic() + min(2.0**refusals, MAX_BACKOFF)
+                logger.warning("temporal_unreachable: %s", exc.status.name)
+        # Read after Temporal was asked: a signature always wins over a bad ending.
+        signed = await asyncio.to_thread(link_signed, store, pending)
+        completed += len(signed)
+        failed |= bad - signed
+        pending -= signed | bad
+        if signed:
+            refusals = 0  # Work goes on, so Temporal is only slow to answer.
+        if refusals >= MAX_REFUSALS:
+            error = "temporal_unreachable"
+            break
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        if pending:
+            await asyncio.sleep(min(POLL_SECONDS, left))
+    return Waited(completed, len(already), tuple(sorted(failed)), tuple(sorted(pending)), error)
 
 
 COMPANY_PROVIDER: ProviderName = "newsdata"
@@ -294,6 +354,8 @@ async def run(
     india_only: bool = False,
 ) -> JobReport:
     started = datetime.now(UTC)
+    # One limit for the whole job, so slow feeds leave less time to wait, not a later end.
+    deadline = time.monotonic() + settings.job_timeout_seconds
     settings = settings.model_copy(update={"provenance_archive_enabled": False, "ai_strict": True})
     with signing_keys(settings) as settings:
         environment = await WorkflowEnvironment.start_local(
@@ -307,7 +369,11 @@ async def run(
         try:
             sessions = session_factory(engine)
             store = ProviderStore(sessions)
-            submissions = TemporalSubmissions(settings)
+            # An earlier run may have signed documents without linking them. They are done.
+            unlinked = await asyncio.to_thread(store.unlinked_workflows)
+            await asyncio.to_thread(link_signed, store, unlinked)
+            # The server ends with this job, so its workflows need no limit of their own.
+            submissions = TemporalSubmissions(settings, execution_timeout=None)
             submissions.client = environment.client
             async with build_worker(environment.client, settings, service):
                 runner = ProviderRunner(settings, store, resubmit_unfinished=True)
@@ -335,6 +401,8 @@ async def run(
                     queries, company_error = planned_company_queries(settings, started.date())
                 company_runs = []
                 for query in queries:
+                    if time.monotonic() >= deadline:
+                        break
                     # The runner checks the provider's daily budget before each request.
                     company_runs.append(
                         await runner.execute(
@@ -350,6 +418,7 @@ async def run(
                     store,
                     resubmit_unfinished=True,
                     filing_budget=settings.job_india_analysis_limit,
+                    filing_deadline=deadline,
                 )
                 india, india_error = await india_feeds(settings, filings, store, gateway, adapters)
                 workflow_ids = {
@@ -366,12 +435,11 @@ async def run(
                     resumed, resume_error = await filings.resume_filings(gateway, workflow_ids)
                     india_error = india_error or resume_error
                     waiting = await asyncio.to_thread(store.waiting_filings)
-                completed, already, failed = await wait_for(
-                    environment.client,
-                    store,
-                    sorted(workflow_ids.union(resumed)),
-                    settings.job_timeout_seconds,
+                waited = await wait_for(
+                    environment.client, store, workflow_ids.union(resumed), deadline
                 )
+            # The worker has stopped. What it signed while stopping is done too.
+            late = await asyncio.to_thread(link_signed, store, waited.running)
         finally:
             service.repository.close()
             engine.dispose()
@@ -389,9 +457,11 @@ async def run(
         filings_resumed=len(resumed),
         filings_waiting=waiting,
         coverage_strict=settings.job_coverage_strict,
-        completed=completed,
-        already_done=already,
-        failed=failed,
+        completed=waited.completed + len(late),
+        already_done=waited.already_done,
+        failed=waited.failed,
+        still_running=len(waited.running) - len(late),
+        temporal_error=waited.error,
     )
 
 

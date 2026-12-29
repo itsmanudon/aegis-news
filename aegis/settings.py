@@ -83,7 +83,9 @@ class Settings(BaseSettings):
     job_query: str = "stocks OR markets OR earnings"
     job_limit: int = 10  # articles per provider per run, at most 30
     job_country: Literal["in", "us"] | None = None
-    job_timeout_seconds: int = 1200
+    # The whole job, from its start. It must end before StockViz reads the feed: the job
+    # starts at 21:30 UTC, so the default ends it by 21:55 and the most allowed by 22:10.
+    job_timeout_seconds: int = 1500
     # Company searches (16 Nov 2026, owner-approved NewsData allowance): after the
     # general query, up to this many provider requests search the seeded companies by
     # name (jobs/company_queries.py), job_limit articles each. 0 turns them off.
@@ -124,7 +126,7 @@ class Settings(BaseSettings):
             or not 1 <= self.job_limit <= 30
             or not 0 <= self.job_company_requests <= 50
             or (self.job_company_requests > 0 and self.job_company_file is None)
-            or self.job_timeout_seconds < 60
+            or not 60 <= self.job_timeout_seconds <= 2400
             or not 1 <= self.job_india_limit <= 1000
             or not 1 <= self.job_india_analysis_limit <= 20000
             or (self.job_india_enabled and not self.job_india_providers)

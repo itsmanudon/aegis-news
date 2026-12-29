@@ -118,8 +118,8 @@ async def test_runs_twice_and_after_an_interruption_without_duplicates(job_setti
     assert count(engine, SignedManifestRow.__table__) == 2
     assert count(engine, AnalysisRow.__table__) == analyses
 
-    # A run killed before it recorded completion: the article is submitted again, and the
-    # workflow's stable identities make the repeat a no-op.
+    # A run killed before it recorded completion: the document is signed, so the next run
+    # links it and submits nothing.
     with engine.begin() as connection:
         connection.execute(
             update(ProviderArticleRow.__table__)
@@ -128,7 +128,7 @@ async def test_runs_twice_and_after_an_interruption_without_duplicates(job_setti
         )
     third = await run(settings, {"newsdata": adapter})
     assert third.ok, third
-    assert (third.completed, third.already_done) == (1, 1)
+    assert (third.completed, third.already_done) == (0, 2)
     assert count(engine, DocumentRow.__table__) == 2
     assert count(engine, SignedManifestRow.__table__) == 2
     assert count(engine, AnalysisRow.__table__) == analyses
@@ -313,7 +313,8 @@ async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_
     assert second.warnings == ()
     assert count(engine, DocumentRow.__table__) == 3
 
-    # An analysis that never finished is picked up again without the feed.
+    # A signed filing its article does not name is linked, not analysed again. One that never
+    # finished is picked up again without the feed: tests/integration/test_job_wait.py.
     with engine.begin() as connection:
         connection.execute(
             update(ProviderArticleRow.__table__)
@@ -322,5 +323,7 @@ async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_
         )
     third = await poll()
     assert third.ok, third
-    assert (third.completed, third.filings_resumed) == (1, 1)
+    assert (third.completed, third.filings_resumed) == (0, 0)
     assert count(engine, DocumentRow.__table__) == 3
+    with engine.connect() as connection:
+        assert None not in set(connection.scalars(select(ProviderArticleRow.document_id)))
