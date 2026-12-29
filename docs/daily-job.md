@@ -16,8 +16,9 @@ this design (option B in the workspace note `phase-0-hosted-ingestion-path.md`) 
    and to `NewsIngestionWorkflow`, with the same checks the API route makes, instead of
    through the API over HTTP. Every article gets the workflow's retries (five attempts,
    backoff from 1 to 30 seconds).
-4. Waits for every workflow, records each finished article against its document, prints
-   a JSON report and shuts the server down.
+4. Follows the workflows until all have ended or the job's time limit is reached, links each
+   finished article to its document, prints a JSON report and shuts the server down
+   ("Finished, failed or still running" below).
 
 Exit code 0 means every provider it asked for ran (or had spent its daily budget) and
 every workflow finished. Anything else exits 1. Feeds that lost items are listed in the
@@ -30,14 +31,41 @@ because provider and key errors can carry secrets.
 The Temporal server forgets everything when it stops, so all state is in Postgres and the
 object store:
 
-- An article already turned into a document is not submitted again.
-- An article an interrupted run left without a document is submitted again. Its workflow
+- An article whose document is signed is not submitted again, also when the run that signed
+  it never recorded that. Each run starts by linking those.
+- An article an interrupted run left unfinished is submitted again. Its workflow
   identity, analysis identities and provenance identity are derived from the article, so
   the repeat writes nothing new.
 - The provider budget (`AEGIS_PROVIDER_DAILY_REQUESTS`) is counted in Postgres, so it holds
   across runs on the same day.
 
-`tests/integration/test_daily_job.py` covers a first run, a repeat run, a run after an
+### Finished, failed or still running
+
+What the report says of an article comes from what is stored, not from the wait:
+
+| Report | Means | Exit code |
+| --- | --- | --- |
+| `completed` | Its document is analysed and signed | 0 |
+| `failed` | Temporal says its workflow ended without that. The ids are listed | 1 |
+| `still_running` | Neither, when the time limit was reached. The next run continues it, using the analyses already stored | 0, with a warning |
+
+`AEGIS_JOB_TIMEOUT_SECONDS` limits the **whole job** from its start: 25 minutes, so a job that
+starts at 21:30 UTC ends by about 21:55, before StockViz reads. After it no filing is
+submitted; what the feeds gave is still stored. Steps in progress are finished first.
+
+The job reads the stored signatures every two seconds, and asks Temporal only which workflows
+ended badly. If Temporal does not answer it tries again after 2, 4, 8 and up to 30 seconds.
+After eight refusals in a row with nothing finishing it gives up: `temporal_error` is set and
+the job exits 1, but no filing is called failed.
+
+**Until 29 Dec 2026 finished filings could be reported as failed.** The job held one long
+request per workflow on a single connection. After about four minutes the client's HTTP/2
+library closed that connection (`too_many_data_frames`), in a test with only 800 idle
+workflows, and Temporal refuses more than 1,200 such requests at once. Every request open at
+that moment was counted as a failure (892 and 736 filings in two local runs), and the next
+night submitted those filings again.
+
+`tests/integration/test_job_wait.py` covers the above, and `tests/integration/test_daily_job.py` a first run, a repeat run, a run after an
 interruption, company searches and the daily budget. It needs the Temporal CLI on the `PATH` or in `AEGIS_TEMPORAL_CLI`.
 
 ## Company searches
@@ -172,7 +200,7 @@ in all, at most 0.5 s to read a page.
 | `AEGIS_JOB_INDIA_LIMIT` | `50` | Headlines kept per publisher feed per run, 1 to 1000. Exchange feeds are kept whole |
 | `AEGIS_JOB_INDIA_ANALYSIS_LIMIT` | `1500` | Filings analysed and signed per run, 1 to 20000. The rest are stored and wait |
 | `AEGIS_JOB_COVERAGE_STRICT` | `false` | Exit 1 when an exchange feed was not read whole |
-| `AEGIS_JOB_TIMEOUT_SECONDS` | `1200` | How long to wait for the workflows |
+| `AEGIS_JOB_TIMEOUT_SECONDS` | `1500` | Time limit of the whole job, 60 to 2400 |
 | `AEGIS_TEMPORAL_CLI_PATH` | `temporal` | The CLI to start |
 | `AEGIS_PROVENANCE_SIGNING_KEY` | none | Ed25519 private key as PEM. When set, the job writes it to a private temporary directory for the run |
 | `AEGIS_PROVENANCE_KEY_ID` | `local` | Key identifier written into each signed manifest |
