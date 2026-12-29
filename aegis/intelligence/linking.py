@@ -16,18 +16,22 @@ Where the entities come from:
   same resolver rules as the body.
 * **The body.** The resolver's links for the body's extracted mentions.
 
-Relevance, revision 1 (rules, not a trained model):
+Relevance, revision 2 (rules, not a trained model):
 
 ====================================================  =========
 The filing's own company                              100
-Headline: the only linked entity there                100
-Headline: the first of several                        90
-Headline: any other, or anyone but the filer          80
+A filing's headline: anyone else                      70
+News headline: the only linked entity there           100
+News headline: the first of several                   90
+News headline: any other                              80
 Body only, first mention in the opening 300 chars     60, +5 a further mention, at most 70
 Body only, later                                      40, +5 a further mention, at most 70
 ====================================================  =========
 
-So a row of 75 or more means the entity is in the headline or filed the document.
+So a row of 75 or more means the entity filed the document, or is in a news headline.
+Consumers alert from 75, and a filing names its rating agency, registrar, lender and
+exchange as readily as its own company. So in a filing only the filer passes 75, and when
+the filer is unknown nobody does (revision 1 gave the others 80 to 100).
 """
 
 from collections.abc import Mapping
@@ -42,6 +46,8 @@ from aegis.intelligence.runtime import name_spans
 
 LEAD_CHARS = 300
 BODY_CAP = 70
+# Anyone but the filer in a filing's headline: the top of a mention, below the 75 cutoff.
+FILING_MENTION = 70
 
 
 @dataclass(frozen=True)
@@ -85,9 +91,11 @@ def headline_entities(
     return sorted(found.items(), key=lambda item: (item[1], item[0]))
 
 
-def headline_relevance(index: int, count: int, subject: Subject | None) -> int:
-    """In a filing the filer is the subject, so anyone else in its headline is 80."""
-    if subject is not None or index > 0:
+def headline_relevance(index: int, count: int, filing: bool) -> int:
+    """For anyone but a filing's own company, which ``link`` scores first."""
+    if filing:
+        return FILING_MENTION
+    if index > 0:
         return 80
     return 100 if count == 1 else 90
 
@@ -100,7 +108,7 @@ def body_relevance(offsets: list[int]) -> int:
 
 class EntityLinker:
     def __init__(self) -> None:
-        self.spec = ModelSpec(backend="baseline", model_name="isin-linker", revision="1")
+        self.spec = ModelSpec(backend="baseline", model_name="isin-linker", revision="2")
 
     def link(
         self,
@@ -109,13 +117,17 @@ class EntityLinker:
         headline: list[tuple[str, int]],
         body: list[BodyMention],
         isins: Mapping[str, str],
+        *,
+        filing: bool = False,
     ) -> AnalysisResult:
         """One row per entity: the filing's company, then headline, then body entities.
 
+        ``filing`` says the document is an exchange filing, also when its filer is unknown.
         Raises ``NoPredictions`` when the document is about no known entity.
         """
         validate_document(document)
         started = datetime.now(UTC)
+        filing = filing or subject is not None
         offsets: dict[str, list[int]] = {}
         for mention in body:
             offsets.setdefault(mention.entity_id, []).append(mention.start_offset)
@@ -141,7 +153,7 @@ class EntityLinker:
         for index, entity_id in enumerate(named):
             add(
                 entity_id,
-                headline_relevance(index, len(named), subject),
+                headline_relevance(index, len(named), filing),
                 "headline",
                 "headline_name",
             )
@@ -153,10 +165,11 @@ class EntityLinker:
             self.spec,
             outputs,
             started,
-            {"linker": "1"},
+            {"linker": "2"},
             context={
                 "lead_chars": LEAD_CHARS,
                 "body_cap": BODY_CAP,
+                "filing": filing,
                 "subject": None if subject is None else [subject.entity_id, subject.method],
                 "headline": headline,
                 "body": [[m.entity_id, m.start_offset] for m in body],

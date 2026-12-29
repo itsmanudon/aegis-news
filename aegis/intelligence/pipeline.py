@@ -202,6 +202,15 @@ class AnalysisPipeline:
             names.setdefault(name.entity_id, []).append(name.key)
         return candidates, {key: tuple(value) for key, value in names.items()}
 
+    @staticmethod
+    def is_filing(session: Session, document_id: str) -> bool:
+        key = session.scalar(
+            select(IngestionRow.idempotency_key)
+            .join(DocumentRow, DocumentRow.ingestion_id == IngestionRow.ingestion_id)
+            .where(DocumentRow.document_id == document_id)
+        )
+        return filing_venue(key or "") is not None
+
     def linking_context(self, document_id: str, run_key: str) -> LinkingContext:
         """What the linker needs: the filing's company, headline entities, body links, ISINs.
 
@@ -213,7 +222,8 @@ class AnalysisPipeline:
         with self.repository.sessions() as session:
             document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
             day = document_day(document.published_at, document.first_seen_at)
-            subject = filing_subject(session, filing_of(session, document_id), day)
+            filing = filing_of(session, document_id)
+            subject = filing_subject(session, filing, day)
             spans = [surface for surface, _, _ in name_spans(document.title)]
             candidates, names = self.candidates(session, spans)
             headline = headline_entities(document.title, candidates, names, resolver)
@@ -243,7 +253,15 @@ class AnalysisPipeline:
                 .order_by(AssetMappingRow.entity_id, *PREFERENCE)
             ):
                 isins.setdefault(mapping.entity_id, mapping.identifier)
-            return LinkingContext(document, subject, headline, body, isins)
+            return LinkingContext(
+                document,
+                subject,
+                headline,
+                body,
+                isins,
+                # From an exchange's feed, also when its metadata was not found.
+                filing=filing is not None or self.is_filing(session, document_id),
+            )
 
     def filing(self, document_id: str) -> tuple[NewsDocument, dict[str, Any] | None]:
         """The document and the filing metadata its collector stored, if it is a filing."""

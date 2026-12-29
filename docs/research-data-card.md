@@ -64,7 +64,7 @@ NSE corporate actions have no `published_at`, because the feed's times are wrong
 | Field | Use it? |
 | --- | --- |
 | Title, source, `first_seen_at`, `available_at` | Yes |
-| `links[]` with `isin` and `relevance` of 75 or more | With care: rules, not scored. Below 75 the company is only in the body. On `dev` a filing's first analysis misses its scrip code, name and category, so it links by headline. **[#40]** fixes new analyses; stored ones need a reanalysis |
+| `links[]` with `isin` and `relevance` of 75 or more | With care: rules, not scored. Below 75 the company is only in the body, or is not the filer in a filing's headline. On `dev` a filing's first analysis misses its scrip code, name and category, so it links by headline. **[#40]** fixes new analyses; stored ones need a reanalysis |
 | `india_event` | With care: rules, not scored. Check `rule`: `exchange_feed` and `exchange_category` come from the exchange, `keywords` is a guess from words. It gives no direction or size |
 | `novelty` | With care: compares headlines in a 24-hour window (`docs/event-taxonomy.md`) |
 | `links[].sentiment` (v2 entity tone) | Not as a tested signal: off by default, not scored on Aegis's own labels (`docs/tone-training.md`) |

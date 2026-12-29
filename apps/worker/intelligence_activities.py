@@ -93,6 +93,7 @@ class IntelligenceActivities:
                             context.headline,
                             context.body,
                             context.isins,
+                            filing=context.filing,
                         )
                     case "india_events":
                         document, filing = await asyncio.to_thread(

@@ -139,7 +139,12 @@ def copies(repository):
             21,
             "Bharat Heavy Electricals Limited: Bagging of order",
             "Order from Dangote.",
-            filing(venue="XNSE", feed="nse-announcements", category="Bagging/Receiving of orders"),
+            filing(
+                venue="XNSE",
+                feed="nse-announcements",
+                category="Bagging/Receiving of orders",
+                company="Bharat Heavy Electricals Limited",
+            ),
         )
         bse = document(
             session,

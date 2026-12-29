@@ -23,6 +23,7 @@ class LinkingContext:
     headline: list[tuple[str, int]]
     body: list[BodyMention]
     isins: dict[str, str]
+    filing: bool = False
 
 
 def article_of(session: Session, document_id: str) -> ColumnElement[bool]:

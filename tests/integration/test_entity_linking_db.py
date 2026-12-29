@@ -84,7 +84,9 @@ def seed(session) -> None:
     session.flush()
 
 
-def document(session, number: int, title: str, text: str, filing: dict | None = None) -> str:
+def document(
+    session, number: int, title: str, text: str, filing: dict | None = None, key: str = ""
+) -> str:
     raw, ingestion, document_id = uid("raw", number), uid("ing", number), uid("doc", number)
     session.add(
         RawObjectRow(
@@ -106,7 +108,7 @@ def document(session, number: int, title: str, text: str, filing: dict | None = 
             source_url=f"https://www.bseindia.com/x/{number}.pdf",
             first_seen_at=NOW,
             ingested_at=NOW,
-            idempotency_key=str(number),
+            idempotency_key=key + str(number),
         )
     )
     session.flush()
@@ -274,3 +276,31 @@ def test_linking_context_and_link_for_a_filing_and_for_news(repository):
     assert (rows[uid("ent", 2)].relevance, rows[uid("ent", 2)].basis) == (100, "headline")
     assert rows[uid("ent", 2)].mentions == 1 and rows[uid("ent", 2)].isin == "INE467B01029"
     assert (rows[uid("ent", 1)].relevance, rows[uid("ent", 1)].basis) == (60, "body")
+
+
+def test_a_filing_whose_filer_is_unknown_alerts_nobody(repository):
+    """Its metadata names an unlisted company, or its metadata was not found at all."""
+    title = "Arka Fincap Ltd: ICRA downgrades the rating"
+    with repository.sessions.begin() as session:
+        seed(session)
+        unlisted = filing(scrip_code="999999", company="Arka Fincap Ltd")
+        bse = document(session, 1, title, "Rating letter from ICRA.", unlisted)
+        lost = document(session, 2, title, "Rating letter from ICRA.", key="live:bse_filings:")
+        news = document(session, 3, title, "Rating letter from ICRA.", key="live:newsdata:")
+    pipeline = AnalysisPipeline(repository, None, "local")  # type: ignore[arg-type]
+
+    def scores(document_id):
+        context = pipeline.linking_context(document_id, RUN)
+        assert context.subject is None
+        result = EntityLinker().link(
+            context.document,
+            context.subject,
+            context.headline,
+            context.body,
+            context.isins,
+            filing=context.filing,
+        )
+        return {row.entity_id: row.relevance for row in result.outputs}
+
+    assert scores(bse) == scores(lost) == {uid("ent", 5): 70}
+    assert scores(news) == {uid("ent", 5): 100}

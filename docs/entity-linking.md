@@ -84,18 +84,34 @@ The longest span wins ("Bharat Heavy Electricals", not also "Bharat").
 
 **The body.** The resolver's links for the extracted mentions.
 
-## Relevance, revision 1
+## Relevance, revision 2
 
 | Where | Relevance |
 | --- | --- |
 | The filing's own company | 100 |
-| Headline, the only linked entity there | 100 |
-| Headline, the first of several | 90 |
-| Headline, any other; or anyone but the filer in a filing's headline | 80 |
+| A filing's headline, anyone but the filer | 70 |
+| A news headline, the only linked entity there | 100 |
+| A news headline, the first of several | 90 |
+| A news headline, any other | 80 |
 | Body only, first mention in the opening 300 characters | 60, plus 5 a further mention, at most 70 |
 | Body only, later | 40, plus 5 a further mention, at most 70 |
 
 Rules, not a trained model. N4's gold set will measure them.
+
+**In a filing only the filer reaches 75, the score StockViz alerts from.** When the filer is
+unknown, nobody does. A document is a filing when its collector stored filing metadata, or
+when it came from an exchange's feed and the metadata was not found.
+
+Revision 1 (until 29 Dec 2026) gave anyone in a filing's headline 80, and 90 or 100 when the
+filer was unknown. "Reliance Commercial Finance Limited: Credit rating downgrade" then
+scored Reliance Industries 100, because "Reliance" is its alias, and "... by CRISIL" scored
+CRISIL. `tests/unit/test_filing_links.py` holds 17 such headlines: unlisted sister companies,
+rating agencies, registrars, auditors, lenders, trustees and exchanges. Stored analyses keep
+their old scores until the document is analysed again.
+
+**News is unchanged, so the same mistake is still possible there**: a news headline about an
+unlisted "Reliance ..." company links Reliance Industries at 90 or 100, unless the longer
+name is in the company list.
 
 ## Resolver revision 4
 
