@@ -257,5 +257,8 @@ by them. See [feed.md](feed.md).
 - **A mapping added later links older documents too.** The link is computed when the
   feed is read. A consumer that must not look ahead should compare its own first-seen
   time for the link, not assume the link existed when the document was published.
+  `GET /api/v1/assets/mappings?as_of=T` gives the mappings that existed at T.
 - **Resolution is recorded per analysis.** Documents analysed before an entity was
-  seeded are not linked to it until they are analysed again.
+  seeded are not linked to it until they are analysed again. The new link then carries the
+  new analysis's `available_at`, and the runs before it stay readable
+  ([feed.md](feed.md), "Run history").

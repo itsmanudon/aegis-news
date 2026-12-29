@@ -38,6 +38,22 @@ def filing_of(session: Session, document_id: str) -> dict[str, Any] | None:
     return None
 
 
+# prepare() in the provider store starts every idempotency key with "live:<provider>:".
+FILING_KEYS = {"live:nse_filings:": "XNSE", "live:bse_filings:": "XBOM"}
+
+
+def filing_venue(idempotency_key: str) -> str | None:
+    """The exchange whose feed the ingestion came from, or None.
+
+    Unlike ``filing_of`` it needs no ``provider_articles`` link, which the daily job writes
+    only when the document's workflow has finished.
+    """
+    for prefix, venue in FILING_KEYS.items():
+        if idempotency_key.startswith(prefix):
+            return venue
+    return None
+
+
 # Abbreviations BSE writes in company names ("Bharat Petroleum Corpn Ltd"). Only
 # unambiguous ones: each stands for one word in every listed name that uses it.
 ABBREVIATIONS = {

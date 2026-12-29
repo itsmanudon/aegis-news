@@ -2235,11 +2235,16 @@
       },
       "FeedLink": {
         "additionalProperties": false,
-        "description": "One company the document is about, from the ``entity_link`` analysis.\n\n``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75\nand above for \"about this company\". ``novelty`` is this company's novelty for the\nstory (100 for the first story, halving with each earlier one), when scored.",
+        "description": "One company the document is about, from the ``entity_link`` analysis.\n\n``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75\nand above for \"about this company\". ``novelty`` is this company's novelty for the\nstory (100 for the first story, halving with each earlier one), when scored.\n``available_at`` is when the ``entity_link`` analysis that made the link was available:\na reader that must not look ahead drops links with a later one.",
         "properties": {
           "analysis_id": {
             "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Analysis Id",
+            "type": "string"
+          },
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
             "type": "string"
           },
           "basis": {
@@ -2346,7 +2351,8 @@
           "basis",
           "method",
           "mentions",
-          "analysis_id"
+          "analysis_id",
+          "available_at"
         ],
         "title": "FeedLink",
         "type": "object"
@@ -2586,6 +2592,100 @@
           "meta"
         ],
         "title": "FeedResponseV2",
+        "type": "object"
+      },
+      "FeedRun": {
+        "additionalProperties": false,
+        "description": "One signed run of a document: the analyses it signed and v2's fields from them.\n\nThe feed served exactly this from ``manifest.signed_at`` until the next run was signed.",
+        "properties": {
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResult"
+            },
+            "title": "Analyses",
+            "type": "array"
+          },
+          "india_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedIndiaEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FeedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/FeedManifest"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedNovelty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "manifest",
+          "analyses",
+          "links",
+          "india_event",
+          "novelty"
+        ],
+        "title": "FeedRun",
+        "type": "object"
+      },
+      "FeedRunsResponse": {
+        "additionalProperties": false,
+        "description": "A document's signed runs up to ``as_of``, oldest first.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FeedRun"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/CursorPagination"
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "as_of",
+          "pagination",
+          "meta"
+        ],
+        "title": "FeedRunsResponse",
         "type": "object"
       },
       "FeedTone": {
@@ -8227,6 +8327,111 @@
         "summary": "Intelligence V2",
         "tags": [
           "product v2"
+        ]
+      }
+    },
+    "/api/v2/documents/{document_id}/runs": {
+      "get": {
+        "description": "Every signed run of one document, oldest first, with the analyses each signed.\n\nA feed bundle is the latest run only. The last run at ``as_of`` is what the feed said\nabout the document then. Without ``as_of``, now. The feed's rules hold: no article\ntext, no publisher on hold, and only times for a withdrawn document.",
+        "operationId": "document_runs_api_v2_documents__document_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedRunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Document Runs",
+        "tags": [
+          "feed v2"
         ]
       }
     },

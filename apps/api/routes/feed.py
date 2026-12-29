@@ -7,8 +7,16 @@ from fastapi import APIRouter, Path, Query, Request
 from pydantic import AwareDatetime
 
 from aegis.contracts.api import CursorPagination, ErrorCode, ResponseMeta, SingleResponse
-from aegis.contracts.feed import FeedKey, FeedKeysResponse, FeedResponse, FeedResponseV2
-from aegis.intelligence import feed
+from aegis.contracts.feed import (
+    FeedKey,
+    FeedKeysResponse,
+    FeedResponse,
+    FeedResponseV2,
+    FeedRunsResponse,
+)
+from aegis.domain.ids import DocumentId
+from aegis.intelligence import feed, runs
+from aegis.intelligence.read_models import decode_cursor, encode_cursor
 from aegis.provenance.service import SignedManifest
 from aegis.security.auth import product_access
 from aegis.security.persistence import SignedManifestRow
@@ -129,6 +137,54 @@ def documents_v2(
         as_of=bound,
         pagination=CursorPagination(has_more=more, next_cursor=resume if more else None),
         resume_cursor=resume,
+        meta=ResponseMeta(request_id=request.state.request_id, api_version="v2"),
+    )
+
+
+@router_v2.get("/documents/{document_id}/runs", response_model=FeedRunsResponse)
+def document_runs(
+    document_id: DocumentId,
+    request: Request,
+    limit: Limit = 50,
+    cursor: Cursor = None,
+    as_of: Annotated[AwareDatetime | None, Query()] = None,
+) -> FeedRunsResponse:
+    """Every signed run of one document, oldest first, with the analyses each signed.
+
+    A feed bundle is the latest run only. The last run at ``as_of`` is what the feed said
+    about the document then. Without ``as_of``, now. The feed's rules hold: no article
+    text, no publisher on hold, and only times for a withdrawn document.
+    """
+    filters = {"kind": "runs", "document_id": document_id}
+    cutoff = (as_of or datetime.now(UTC)).astimezone(UTC)
+    after = None
+    if cursor is not None:
+        try:
+            # The cursor keeps the first page's cutoff, so later pages agree with it.
+            cutoff, key = decode_cursor(cursor, filters, cutoff if as_of else None)
+            after = runs.position(key)
+        except ValueError:
+            raise ApiException(ErrorCode.INVALID_ARGUMENT, "Invalid run cursor", 422) from None
+    with repository(request).sessions() as session:
+        try:
+            values, more, withdrawal = runs.read(session, document_id, cutoff, limit, after)
+        except LookupError:
+            raise ApiException(
+                ErrorCode.NOT_FOUND, "Document is not in the feed at this cutoff", 404
+            ) from None
+    last = values[-1].manifest if more else None
+    return FeedRunsResponse(
+        data=tuple(values),
+        as_of=cutoff,
+        withdrawal=withdrawal,
+        pagination=CursorPagination(
+            has_more=more,
+            next_cursor=encode_cursor(
+                cutoff, filters, [last.signed_at.astimezone(UTC).isoformat(), last.manifest_hash]
+            )
+            if last
+            else None,
+        ),
         meta=ResponseMeta(request_id=request.state.request_id, api_version="v2"),
     )
 
