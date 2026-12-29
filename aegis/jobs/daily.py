@@ -19,7 +19,7 @@ import logging
 import shutil
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -28,7 +28,7 @@ from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
@@ -44,7 +44,13 @@ from aegis.normalization.article import parse_article
 from aegis.observability.logging import configure_logging
 from aegis.persistence.database import make_engine, session_factory
 from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds, make_feed_client
-from aegis.providers.models import FetchOptions, ProviderName, ProviderRun
+from aegis.providers.models import (
+    FEED_PROVIDERS,
+    FILING_PROVIDERS,
+    FetchOptions,
+    ProviderName,
+    ProviderRun,
+)
 from aegis.providers.persistence import ProviderStore
 from aegis.providers.service import Acquisition, ProviderRunner
 from aegis.security.keys import validate_key_id
@@ -54,6 +60,8 @@ from apps.worker.main import build_worker
 logger = logging.getLogger("aegis.jobs.daily")
 # Provider outcomes that are not the job's fault: the day's budget is spent.
 EXPECTED_SKIPS = frozenset({"daily_budget_reached"})
+# A feed that keeps less than this share of the items it should is reported.
+MIN_COVERAGE = 0.95
 
 
 class JobReport(BaseModel):
@@ -67,9 +75,42 @@ class JobReport(BaseModel):
     # Indian feeds (N1): None when job_india_enabled is off.
     india_run: ProviderRun | None = None
     india_error: str | None = None
+    # Filings stored by earlier runs that this one submitted, and those still waiting.
+    filings_resumed: int = 0
+    filings_waiting: int = 0
+    # From job_coverage_strict: a shortfall on an exchange feed fails the run.
+    coverage_strict: bool = False
     completed: int = 0
     already_done: int = 0
     failed: tuple[str, ...] = ()
+
+    def feed_shortfalls(self, providers: Collection[str] = FEED_PROVIDERS) -> tuple[str, ...]:
+        """One line per feed of these providers that lost items or could not be read."""
+        lines = []
+        for outcome in self.india_run.outcomes if self.india_run else ():
+            for feed in outcome.feeds if outcome.provider in providers else ():
+                if feed.error:
+                    lines.append(f"{feed.feed}: not read ({feed.error})")
+                elif feed.coverage is not None and (
+                    feed.coverage < MIN_COVERAGE
+                    or (feed.dropped and outcome.provider in FILING_PROVIDERS)
+                ):
+                    lines.append(
+                        f"{feed.feed}: coverage {feed.coverage:.4f}, kept {feed.kept} of"
+                        f" {feed.items - feed.excluded} ({feed.dropped} over the limit,"
+                        f" {feed.skipped} malformed)"
+                    )
+        return tuple(lines)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        waiting = (
+            (f"{self.filings_waiting} stored filings wait for analysis",)
+            if self.filings_waiting
+            else ()
+        )
+        return self.feed_shortfalls() + waiting
 
     @property
     def ok(self) -> bool:
@@ -83,6 +124,7 @@ class JobReport(BaseModel):
             and not self.failed
             and self.company_error is None
             and self.india_error is None
+            and not (self.coverage_strict and self.feed_shortfalls(FILING_PROVIDERS))
         )
 
 
@@ -146,12 +188,11 @@ def temporal_cli(settings: Settings) -> str:
 
 
 async def wait_for(
-    client: Client, store: ProviderStore, run: ProviderRun, timeout: float
+    client: Client, store: ProviderStore, workflow_ids: Collection[str], timeout: float
 ) -> tuple[int, int, tuple[str, ...]]:
-    """Wait for every workflow of the run. Returns (completed, already done, failed)."""
+    """Wait for every workflow. Returns (completed, already done, failed)."""
     completed = already = 0
     failed: list[str] = []
-    workflow_ids = sorted({w for outcome in run.outcomes for w in outcome.workflow_ids})
 
     async def one(workflow_id: str) -> None:
         nonlocal completed, already
@@ -281,18 +322,31 @@ async def run(
                             adapters,
                         )
                     )
-                india, india_error = await india_feeds(settings, runner, store, gateway, adapters)
-                every = report.model_copy(
-                    update={
-                        "outcomes": tuple(
-                            outcome
-                            for run in (report, *company_runs, *filter(None, [india]))
-                            for outcome in run.outcomes
-                        )
-                    }
+                # Its own runner: only filings have an analysis budget.
+                filings = ProviderRunner(
+                    settings,
+                    store,
+                    resubmit_unfinished=True,
+                    filing_budget=settings.job_india_analysis_limit,
                 )
+                india, india_error = await india_feeds(settings, filings, store, gateway, adapters)
+                workflow_ids = {
+                    workflow_id
+                    for run in (report, *company_runs, *filter(None, [india]))
+                    for outcome in run.outcomes
+                    for workflow_id in outcome.workflow_ids
+                }
+                resumed: tuple[str, ...] = ()
+                waiting = 0
+                if settings.job_india_enabled:
+                    resumed, resume_error = await filings.resume_filings(gateway, workflow_ids)
+                    india_error = india_error or resume_error
+                    waiting = await asyncio.to_thread(store.waiting_filings)
                 completed, already, failed = await wait_for(
-                    environment.client, store, every, settings.job_timeout_seconds
+                    environment.client,
+                    store,
+                    sorted(workflow_ids.union(resumed)),
+                    settings.job_timeout_seconds,
                 )
         finally:
             service.repository.close()
@@ -307,6 +361,9 @@ async def run(
         company_error=company_error,
         india_run=india,
         india_error=india_error,
+        filings_resumed=len(resumed),
+        filings_waiting=waiting,
+        coverage_strict=settings.job_coverage_strict,
         completed=completed,
         already_done=already,
         failed=failed,
@@ -331,7 +388,13 @@ def main(argv: list[str] | None = None) -> int:
         # The type only: messages from HTTP and key handling may carry secrets.
         print(json.dumps({"ok": False, "error": type(exc).__name__}), file=sys.stderr)
         return 1
-    print(json.dumps({"ok": report.ok, **report.model_dump(mode="json")}, indent=2))
+    for warning in report.warnings:
+        logger.warning("daily_job_coverage: %s", warning)
+    # One line per filing would bury the report; provider_runs keeps the ids.
+    values = report.model_dump(
+        mode="json", exclude={"india_run": {"outcomes": {"__all__": {"workflow_ids"}}}}
+    )
+    print(json.dumps({"ok": report.ok, "warnings": values.pop("warnings"), **values}, indent=2))
     return 0 if report.ok else 1
 
 

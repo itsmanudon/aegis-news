@@ -2330,8 +2330,26 @@
         "type": "object"
       },
       "FeedOutcome": {
-        "description": "One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.",
+        "description": "One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.\n\n``items`` is ``kept`` + ``excluded`` (the feed file leaves them out on purpose) +\n``skipped`` (malformed) + ``dropped`` (over the feed's limit).",
         "properties": {
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of the items meant to be kept that were. None when no items were read.",
+            "readOnly": true,
+            "title": "Coverage"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
           "error": {
             "anyOf": [
               {
@@ -2380,7 +2398,8 @@
           }
         },
         "required": [
-          "feed"
+          "feed",
+          "coverage"
         ],
         "title": "FeedOutcome",
         "type": "object"
@@ -3424,6 +3443,11 @@
       },
       "ProviderOutcome": {
         "properties": {
+          "deferred": {
+            "default": 0,
+            "title": "Deferred",
+            "type": "integer"
+          },
           "duplicates": {
             "default": 0,
             "title": "Duplicates",

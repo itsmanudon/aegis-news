@@ -31,6 +31,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aegis.providers.models import (
+    FILING_PROVIDERS,
     ExternalNewsRecord,
     FeedOutcome,
     FeedProviderName,
@@ -43,6 +44,9 @@ from aegis.providers.transport import ProviderError
 IST = ZoneInfo("Asia/Kolkata")
 MAX_FEED_BYTES = 8 * 1024 * 1024  # BSE's announcements feed is about 2.3 MB
 SUMMARY_CHARS = 600
+# Exchange feeds are kept whole. This only stops a runaway feed: BSE's, the largest seen,
+# held 7,215 items (11 Dec 2026). Items over it are reported as dropped.
+FILING_CAP = 20_000
 FeedKind = Literal[
     "announcements",
     "board_meetings",
@@ -490,15 +494,22 @@ class FeedProvider:
     """One provider's enabled feeds, polled once each. Satisfies the runner's Acquisition."""
 
     def __init__(
-        self, name: FeedProviderName, feeds: FeedFile, http: FeedHttp, per_feed: int
+        self,
+        name: FeedProviderName,
+        feeds: FeedFile,
+        http: FeedHttp,
+        per_feed: int,
+        filing_cap: int = FILING_CAP,
     ) -> None:
         if not 1 <= per_feed <= 1000:
             raise ValueError("per-feed limit must be 1..1000")
-        self.name, self.feeds, self.http, self.per_feed = name, feeds.enabled(name), http, per_feed
+        self.name, self.feeds, self.http = name, feeds.enabled(name), http
+        # per_feed is for publisher headlines; exchange filings have only the safety cap.
+        self.limit = filing_cap if name in FILING_PROVIDERS else per_feed
 
     async def fetch(self, query: str, limit: int, country: str | None = None) -> FetchBatch:
         # The query, limit and country of keyed providers do not apply: the feed file
-        # chooses what is read, and per_feed caps each feed.
+        # chooses what is read, and self.limit caps each feed.
         records: list[ExternalNewsRecord] = []
         outcomes: list[FeedOutcome] = []
         skipped = 0
@@ -525,11 +536,9 @@ class FeedProvider:
             except ProviderError as exc:
                 outcomes.append(FeedOutcome(feed=feed.id, status=200, error=exc.code))
                 continue
-            kept = bad = excluded = 0
+            kept = bad = excluded = dropped = 0
             patterns = tuple(p.casefold() for p in feed.exclude)
             for item in items:
-                if kept >= self.per_feed:
-                    break
                 try:
                     record = NORMALIZERS[self.name](feed, item)
                 except (ValidationError, ValueError):
@@ -538,6 +547,10 @@ class FeedProvider:
                 label = " ".join((record.title, *record.provider_category)).casefold()
                 if any(p in label for p in patterns):
                     excluded += 1
+                    continue
+                if kept >= self.limit:
+                    # Read on: exclusions past the limit must not count as lost.
+                    dropped += 1
                     continue
                 records.append(record)
                 kept += 1
@@ -550,6 +563,7 @@ class FeedProvider:
                     kept=kept,
                     skipped=bad,
                     excluded=excluded,
+                    dropped=dropped,
                 )
             )
         return FetchBatch(
