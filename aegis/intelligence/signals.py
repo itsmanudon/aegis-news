@@ -92,6 +92,7 @@ def signals(
                     novelty=novelty.novelty if novelty else None,
                     earlier=novelty.earlier if novelty else None,
                     analysis_id=linked.analysis_id,
+                    available_at=linked.available_at,
                     sentiment=None
                     if tone is None or tone[0].label == "mixed"
                     else FeedTone(

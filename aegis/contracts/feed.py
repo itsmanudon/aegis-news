@@ -151,6 +151,8 @@ class FeedLink(Contract):
     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75
     and above for "about this company". ``novelty`` is this company's novelty for the
     story (100 for the first story, halving with each earlier one), when scored.
+    ``available_at`` is when the ``entity_link`` analysis that made the link was available:
+    a reader that must not look ahead drops links with a later one.
     """
 
     entity_id: EntityId
@@ -163,6 +165,7 @@ class FeedLink(Contract):
     novelty: int | None = Field(default=None, ge=0, le=100)
     earlier: int | None = Field(default=None, ge=0)
     analysis_id: AnalysisId
+    available_at: AwareDatetime
     sentiment: FeedTone | None = None
 
 
@@ -239,4 +242,27 @@ class FeedResponseV2(Contract):
     as_of: AwareDatetime
     pagination: CursorPagination
     resume_cursor: str = Field(min_length=1)
+    meta: ResponseMeta
+
+
+class FeedRun(Contract):
+    """One signed run of a document: the analyses it signed and v2's fields from them.
+
+    The feed served exactly this from ``manifest.signed_at`` until the next run was signed.
+    """
+
+    manifest: FeedManifest
+    analyses: tuple[AnalysisResult, ...]
+    links: tuple[FeedLink, ...]
+    india_event: FeedIndiaEvent | None
+    novelty: FeedNovelty | None
+
+
+class FeedRunsResponse(Contract):
+    """A document's signed runs up to ``as_of``, oldest first."""
+
+    data: tuple[FeedRun, ...]
+    as_of: AwareDatetime
+    withdrawal: FeedWithdrawal | None = None
+    pagination: CursorPagination
     meta: ResponseMeta

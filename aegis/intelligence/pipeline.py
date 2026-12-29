@@ -1,6 +1,7 @@
 """Transactional integration of immutable predictions and permitted materializations."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -32,12 +33,17 @@ from aegis.entities.validity import PREFERENCE, document_day, valid_on
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
 from aegis.intelligence.linking import BodyMention, headline_entities
-from aegis.intelligence.novelty import RELEVANT, Story
+from aegis.intelligence.novelty import RELEVANT, Story, counts
 from aegis.intelligence.novelty import WINDOW as NOVELTY_WINDOW
 from aegis.intelligence.persistence import append_analysis, from_row
 from aegis.intelligence.resolution import Resolver, match_keys
 from aegis.intelligence.runtime import name_spans
-from aegis.intelligence.subjects import LinkingContext, filing_of, filing_subject
+from aegis.intelligence.subjects import (
+    LinkingContext,
+    filing_of,
+    filing_subject,
+    filing_venue,
+)
 from aegis.media.storage import ObjectStorage
 from aegis.persistence.models import (
     AnalysisRow,
@@ -48,6 +54,7 @@ from aegis.persistence.models import (
     EntityMentionRow,
     EntityNameRow,
     EntityRow,
+    IngestionRow,
     MediaAssetRow,
     NewsEventRow,
     ProvenanceRow,
@@ -66,7 +73,7 @@ from aegis.security.persistence import SignedManifestRow
 # before name keys existed. Beyond it, candidates come only from the key lookup.
 SMALL_UNIVERSE = 1000
 MAX_CANDIDATES = 200
-# Earlier documents novelty compares one document with, newest first.
+# Documents novelty compares one document with, those first seen nearest to it first.
 MAX_EARLIER = 5000
 
 
@@ -280,7 +287,9 @@ class AnalysisPipeline:
         """This document as a story, its linked entities, and the stories before it.
 
         This run's links and event types describe the document; earlier documents are
-        described by their latest link, event and novelty analyses.
+        described by their latest link, event and novelty analyses. ``novelty.before`` says
+        which are earlier. A document still being analysed is left out: it will find this
+        one already scored, and count it.
         """
         with self.repository.sessions() as session:
             document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
@@ -302,24 +311,26 @@ class AnalysisPipeline:
                 for output in from_row(row).outputs
                 if isinstance(output, IndiaEventResult)
             )
-            current = Story(
-                document_id,
-                document.first_seen_at,
-                document.title,
+            distance = func.abs(
+                func.extract("epoch", DocumentRow.first_seen_at - document.first_seen_at)
+            )
+            near = self.stories(
+                session,
+                # Filings of one poll are ordered by the exchange's time, so an earlier one
+                # may have been seen a little later.
+                DocumentRow.first_seen_at.between(
+                    document.first_seen_at - NOVELTY_WINDOW,
+                    document.first_seen_at + NOVELTY_WINDOW,
+                ),
+                (DocumentRow.document_id != document_id, distance, DocumentRow.document_id),
+            )
+            current = replace(
+                near.pop(document_id),
                 relevant=frozenset(link.entity_id for link in links if link.relevance >= RELEVANT),
                 labels=labels,
             )
-            rows = session.execute(
-                select(DocumentRow.document_id, DocumentRow.first_seen_at, DocumentRow.title)
-                .where(
-                    DocumentRow.document_id != document_id,
-                    DocumentRow.first_seen_at >= document.first_seen_at - NOVELTY_WINDOW,
-                    DocumentRow.first_seen_at <= document.first_seen_at,
-                )
-                .order_by(DocumentRow.first_seen_at.desc(), DocumentRow.document_id)
-                .limit(MAX_EARLIER)
-            ).all()
-            ids = [row.document_id for row in rows]
+            found = [s for s in near.values() if s.ready_at is not None and counts(s, current)]
+            ids = [story.document_id for story in found]
             latest = (
                 select(AnalysisRow)
                 .where(
@@ -346,17 +357,76 @@ class AnalysisPipeline:
                     elif isinstance(output, NoveltyResult) and output.entity_id is None:
                         clusters[row.document_id] = output.cluster_id
             earlier = [
-                Story(
-                    row.document_id,
-                    row.first_seen_at,
-                    row.title,
-                    clusters.get(row.document_id),
-                    frozenset(relevant.get(row.document_id, ())),
-                    frozenset(tags.get(row.document_id, ())),
+                replace(
+                    story,
+                    cluster_id=clusters.get(story.document_id),
+                    relevant=frozenset(relevant.get(story.document_id, ())),
+                    labels=frozenset(tags.get(story.document_id, ())),
                 )
-                for row in rows
+                for story in found
             ]
             return document, current, [link.entity_id for link in links], earlier
+
+    @staticmethod
+    def stories(session: Session, where: Any, nearest: tuple[Any, ...]) -> dict[str, Story]:
+        """Documents as stories, by id, with the times that say which is earlier."""
+        rows = session.execute(
+            select(
+                DocumentRow.document_id,
+                DocumentRow.title,
+                DocumentRow.published_at,
+                DocumentRow.first_seen_at,
+                DocumentRow.created_at,
+                DocumentRow.available_at,
+                IngestionRow.idempotency_key,
+            )
+            .join(IngestionRow, IngestionRow.ingestion_id == DocumentRow.ingestion_id)
+            .where(where)
+            .order_by(*nearest)
+            .limit(MAX_EARLIER + 1)
+        ).all()
+        times = {
+            (row.document_id, row.analysis_type): row
+            for row in session.execute(
+                select(
+                    AnalysisRow.document_id,
+                    AnalysisRow.analysis_type,
+                    # A score reads the other stories just before its created_at.
+                    func.min(AnalysisRow.created_at).label("started"),
+                    func.min(AnalysisRow.available_at).label("done"),
+                )
+                .where(
+                    AnalysisRow.document_id.in_([row.document_id for row in rows]),
+                    AnalysisRow.analysis_type.in_(("india_event", "novelty")),
+                )
+                .group_by(AnalysisRow.document_id, AnalysisRow.analysis_type)
+            )
+        }
+        found: dict[str, Story] = {}
+        for row in rows:
+            typed = times.get((row.document_id, "india_event"))
+            novelty = times.get((row.document_id, "novelty"))
+            ready = typed.done if typed else None
+            scored = novelty.started if novelty else None
+            signed = row.available_at
+            if signed is not None:
+                # Signed before event types or novelty existed (12 Dec 2026): Aegis had it
+                # from the start, and its signing is when readers had it.
+                ready = ready if ready and ready <= signed else row.created_at
+                scored = min(scored or signed, signed)
+            venue = filing_venue(row.idempotency_key)
+            found[row.document_id] = Story(
+                row.document_id,
+                row.first_seen_at,
+                row.title,
+                venue=venue,
+                # The collector leaves published_at empty when the feed's times are not
+                # trusted (``trust_times`` in data/feeds/india.json).
+                filed_at=row.published_at if venue else None,
+                ready_at=ready,
+                scored_at=scored,
+            )
+        return found
 
     def persist(self, document: NewsDocument, analysis: AnalysisResult, correlation_id: str) -> str:
         with self.repository.sessions.begin() as session:

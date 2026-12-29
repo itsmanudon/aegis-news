@@ -46,6 +46,7 @@ def test_liveness_info_and_openapi():
             "/api/v1/feed/documents",
             "/api/v2/feed/documents",
             "/api/v2/documents/{document_id}/intelligence",
+            "/api/v2/documents/{document_id}/runs",
             "/api/v1/feed/keys",
             "/api/v1/feed/manifests/{manifest_hash}",
             "/api/v1/search",

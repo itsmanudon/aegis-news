@@ -8,7 +8,7 @@ import pytest
 from aegis.domain.ids import new_id
 from aegis.domain.models import NewsDocument, NoveltyResult
 from aegis.intelligence.india_events import IndiaEventClassifier, classify
-from aegis.intelligence.novelty import NoveltyScorer, Story, jaccard, score, tokens
+from aegis.intelligence.novelty import NoveltyScorer, Story, before, jaccard, score, tokens
 
 T0 = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
 ROOT = f"doc_{UUID(int=99)}"
@@ -101,7 +101,9 @@ def doc(title):
     )
 
 
-def story(number, minutes, title, cluster=None, relevant=(), labels=()):
+def story(number, minutes, title, cluster=None, relevant=(), labels=(), **times):
+    """``times`` (filed_at, ready_at, scored_at) are minutes from T0, like ``minutes``."""
+    venue = times.pop("venue", None)
     return Story(
         f"doc_{UUID(int=number)}",
         T0 + timedelta(minutes=minutes),
@@ -109,6 +111,8 @@ def story(number, minutes, title, cluster=None, relevant=(), labels=()):
         cluster,
         frozenset(relevant),
         frozenset(labels),
+        venue,
+        **{name: T0 + timedelta(minutes=value) for name, value in times.items()},
     )
 
 
@@ -203,3 +207,58 @@ def test_templated_filings_of_different_companies_are_not_one_story():
     )
     own, entity = score(again, [patanjali], [first, second])
     assert (own.duplicate_of, own.novelty, entity.novelty) == (first.document_id, 50, 50)
+
+
+HEADLINE = "Bharat Heavy Electricals Limited: Bagging of order"
+
+
+def firsts(*stories):
+    """Each story's document novelty when scored against all the others."""
+    return [score(s, [], [o for o in stories if o is not s])[0].novelty for s in stories]
+
+
+def test_filings_of_one_poll_are_ordered_by_the_exchanges_time():
+    # Read NSE first, but BSE released its copy 20 minutes earlier.
+    nse = story(1, 0, HEADLINE, venue="XNSE", filed_at=-40)
+    bse = story(2, 5, HEADLINE, venue="XBOM", filed_at=-60)
+    assert firsts(nse, bse) == [50, 100]
+    (row,) = score(nse, [], [bse])
+    assert row.duplicate_of == row.cluster_id == bse.document_id
+    # Without a trusted time, a filing stands where Aegis saw it.
+    assert firsts(nse, story(2, 5, HEADLINE, venue="XBOM")) == [100, 50]
+    # News never moves ahead of a filing it follows by reading its feed first.
+    news = story(3, -2, HEADLINE)
+    assert firsts(news, nse, bse) == [25, 50, 100]
+
+
+def test_a_tie_goes_to_nse_whatever_the_ids_and_the_order_read():
+    for nse_id, bse_id, seen in ((1, 2, 0), (2, 1, 0), (2, 1, 5)):
+        nse = story(nse_id, seen, HEADLINE, venue="XNSE", filed_at=-40)
+        bse = story(bse_id, 1, HEADLINE, venue="XBOM", filed_at=-40)
+        assert firsts(nse, bse) == [100, 50]
+
+
+def test_an_exchange_time_after_aegis_saw_the_item_is_not_believed():
+    ahead = story(1, 0, HEADLINE, venue="XBOM", filed_at=30)
+    assert ahead.at == ahead.first_seen_at
+    assert firsts(ahead, story(2, 10, HEADLINE, venue="XNSE", filed_at=10)) == [100, 50]
+
+
+def test_a_story_aegis_had_already_scored_stays_ahead_of_an_earlier_filing_found_later():
+    had = story(1, 0, HEADLINE, venue="XNSE", filed_at=-60, ready_at=1, scored_at=2)
+    late = story(2, 600, HEADLINE, venue="XBOM", filed_at=-120, ready_at=601)
+    assert before(had, late) and not before(late, had)
+    assert firsts(had, late) == [100, 50]
+    # The same after both are scored, so a second run repeats the first.
+    late = story(2, 600, HEADLINE, venue="XBOM", filed_at=-120, ready_at=601, scored_at=602)
+    assert firsts(had, late) == [100, 50]
+    # Both ready before either was scored: the exchange decides.
+    late = story(2, 600, HEADLINE, venue="XBOM", filed_at=-120, ready_at=1.5, scored_at=3)
+    assert firsts(had, late) == [50, 100]
+
+
+def test_the_window_is_24_hours_of_the_times_used():
+    # Seen in one poll, but released months apart: not one news cycle.
+    old = story(1, 0, HEADLINE, venue="XNSE", filed_at=-200 * 24 * 60)
+    new = story(2, 1, HEADLINE, venue="XNSE", filed_at=-60)
+    assert firsts(old, new) == [100, 100]

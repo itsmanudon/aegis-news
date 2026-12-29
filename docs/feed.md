@@ -30,7 +30,8 @@ that run signed, and the instruments and events that follow from them. Analyses 
 earlier run, and analyses no run has signed yet, are left out. A consumer replaces what
 it holds for the document; an instrument link or event missing from the new bundle is
 gone. The `manifests` list still covers every run, oldest first, so the last entry is
-the run the bundle describes. One gap remains: the instrument filter (`scheme`, `venue`,
+the run the bundle describes. The earlier runs themselves stay readable: see "Run
+history". One gap remains: the instrument filter (`scheme`, `venue`,
 `identifier`) matches a resolution from any run, so a filtered page can return a
 document whose latest run no longer links to that instrument.
 
@@ -42,8 +43,9 @@ fail. Routes that return `NewsDocument` are unchanged.
 
 ## Request
 
-Scope: `feed:read`. It reaches this route and `GET /api/v1/assets/mappings` only, so a
-consumer that syncs the feed holds no scope for article text. `documents:read` and
+Scope: `feed:read`. It reaches the feed's own routes (v1, v2, run history, manifests and
+keys) and `GET /api/v1/assets/mappings` only, so a consumer that syncs the feed holds no
+scope for article text. `documents:read` and
 `events:read` do not open the feed. See `docs/security-crypto.md` for minting a service
 token.
 
@@ -203,6 +205,38 @@ A document is held when its source's home page or its link's host is on the list
 remove it from that list. The public showcase cannot publish them either: it publishes only
 the sources on its own allow-list (`aegis/showcase/sources.py`).
 
+## Run history
+
+`GET /api/v2/documents/{document_id}/runs` (28 Dec 2026, issue #13) returns every signed run
+of one document, oldest first. Use it to rebuild what the feed said about a document at a
+time in the past; a bundle alone cannot, because it is the latest run only.
+
+**The runs were always kept.** Each run adds new `analyses` rows and one signed manifest that
+names them, and database triggers refuse to change or delete either. So the route covers
+runs signed before it existed. Nothing was backfilled.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `limit` | integer, 1 to 100 | 50 | Page size |
+| `cursor` | opaque string | none | `next_cursor` from the page before. It belongs to that document and keeps the first page's `as_of` |
+| `as_of` | timestamp with offset | now | Only runs signed at or before it |
+
+Each entry of `data` holds the run's `manifest` (`manifest_hash`, `key_id`, `signed_at`) and
+the `analyses`, `links`, `india_event` and `novelty` of that run, exactly as a v2 bundle
+carried them from `signed_at` until the next run was signed. **The last entry at
+`as_of=T` is what was known at T.** `as_of` and `withdrawal` sit beside `data`.
+
+The scope is `feed:read` and the feed's rules hold: no article text, extraction, embedding or
+document-level sentiment. A document that was unknown, unsigned at `as_of` or from a
+publisher held back returns 404. A withdrawn document returns its runs' manifests with
+nothing in them, whatever `as_of` says.
+
+Two things a run does not freeze:
+
+- **`links[].canonical_name`** is the company's name now. `entity_id` and `isin` are as signed.
+- **Listings.** A mapping has only a `created_at`. Read `GET /api/v1/assets/mappings?as_of=T`
+  for the mappings that existed at T and join them on `entity_id`.
+
 ## Contract v2
 
 `GET /api/v2/feed/documents` (scope `feed:read`) and
@@ -227,7 +261,10 @@ What v2 changes:
   `relevance` first: `entity_id`, `canonical_name`, `isin` (when listed), `relevance`
   (0 to 100; keep 75 and above for "about this company"), `basis` (`filing`, `headline`
   or `body`), `method`, `mentions`, and that company's `novelty` and `earlier` from the
-  `novelty` analysis when scored (else null). `analysis_id` names the source analysis.
+  `novelty` analysis when scored (else null). `analysis_id` names the source analysis and
+  `available_at` (28 Dec 2026, additive) is when that analysis was available: drop a link
+  whose `available_at` is after your cutoff. The link's `novelty` and `sentiment` come from
+  later analyses of the same run, whose own times are in `analyses`.
   `sentiment` is that company's tone, or null: `label` (`negative`, `neutral`,
   `positive`), `score` (P(positive) minus P(negative), -1 to 1), `confidence`, `model`
   (the base it was trained from) and the tone `analysis_id`. See `docs/entity-linking.md`.

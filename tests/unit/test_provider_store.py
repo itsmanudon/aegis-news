@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from aegis.intelligence.subjects import filing_venue
 from aegis.providers.models import ExternalNewsRecord, ProviderRun, YouTubeReference
 from aegis.providers.persistence import (
     ArticleAliasRow,
@@ -132,3 +133,22 @@ def test_daily_usage_adds_up_per_provider_and_day_and_remembers_a_refusal():
     database.record_usage("gnews", today, 1, False)
     assert database.usage("gnews", today) == (2, True)
     assert database.usage("newsdata", tomorrow) == (0, False)
+
+
+def test_a_filings_ingestion_names_its_exchange():
+    """Novelty orders filings by the exchange's time and finds them by this key."""
+    database = store()
+    for number, (provider, venue) in enumerate(
+        (("nse_filings", "XNSE"), ("bse_filings", "XBOM"), ("rss", None), ("gnews", None))
+    ):
+        record = article().model_copy(
+            update={
+                "provider": provider,
+                "provider_item_id": str(number),
+                "article_url": f"https://publisher.test/{number}",
+                "title": f"Headline {number}",
+            }
+        )
+        row, duplicate = database.prepare(record, "src_00000000-0000-0000-0000-000000000001")
+        assert not duplicate
+        assert filing_venue(row.request["idempotency_key"]) == venue
