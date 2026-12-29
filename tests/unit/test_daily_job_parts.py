@@ -1,6 +1,7 @@
 """The daily job's own logic. The full run is in tests/integration/test_daily_job.py."""
 
 import base64
+import json
 import stat
 from datetime import UTC, datetime
 
@@ -9,8 +10,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 
+from aegis.jobs import daily
 from aegis.jobs.daily import DirectGateway, JobReport, signing_keys, temporal_cli
-from aegis.providers.models import ProviderOutcome, ProviderRun
+from aegis.providers.models import FeedOutcome, ProviderOutcome, ProviderRun
 from aegis.security.keys import FileKeyProvider
 from aegis.settings import Settings
 
@@ -31,6 +33,90 @@ def test_the_job_succeeds_only_when_every_provider_and_workflow_did():
     assert not report(
         ProviderOutcome(provider="newsdata", status="failed", error="authentication")
     ).ok
+
+
+def india(*outcomes, **values):
+    run = ProviderRun(run_id="i", created_at=NOW, status="submitted", outcomes=outcomes)
+    return report().model_copy(update={"india_run": run, **values})
+
+
+def polled(provider, **feed):
+    outcome = FeedOutcome(**{"feed": provider + "-feed", "status": 200, **feed})
+    return ProviderOutcome(
+        provider=provider, status="submitted", feeds=(outcome,), workflow_ids=("ingestion-1",)
+    )
+
+
+def test_a_feed_below_95_percent_is_a_warning_and_fails_the_run_only_when_strict():
+    # What the audit found: 50 of 7,215 BSE items, 4,200 of them excluded.
+    low = polled("bse_filings", items=7215, kept=50, excluded=4200, dropped=2965)
+    result = india(low)
+    assert result.warnings == (
+        "bse_filings-feed: coverage 0.0166, kept 50 of 3015 (2965 over the limit, 0 malformed)",
+    )
+    assert result.ok
+    assert not india(low, coverage_strict=True).ok
+
+
+def test_full_and_unchanged_feeds_give_no_warning():
+    result = india(
+        polled("bse_filings", items=100, kept=19, excluded=80, skipped=1),  # exactly 0.95
+        polled("nse_filings", status=304),
+        coverage_strict=True,
+    )
+    assert result.warnings == () and result.ok
+
+
+def test_the_safety_cap_and_an_unread_feed_warn_whatever_the_coverage():
+    result = india(
+        polled("bse_filings", items=1000, kept=999, dropped=1),
+        polled("nse_filings", error="invalid_xml"),
+    )
+    assert [w.split(":")[1].split(",")[0] for w in result.warnings] == [
+        " coverage 0.9990",
+        " not read (invalid_xml)",
+    ]
+
+
+def test_a_capped_publisher_feed_warns_but_never_fails_a_strict_run():
+    result = india(polled("rss", items=60, kept=50, dropped=10), coverage_strict=True)
+    assert len(result.warnings) == 1 and result.ok
+
+
+def test_filings_waiting_for_analysis_are_a_warning():
+    result = india(filings_waiting=12, coverage_strict=True)
+    assert result.warnings == ("12 stored filings wait for analysis",) and result.ok
+
+
+def test_a_missing_company_list_is_the_first_warning_and_never_fails_the_run():
+    result = india(indian_companies=54, filings_waiting=12, coverage_strict=True)
+    assert result.warnings == (
+        "Indian company list not loaded (54 listed companies stored, at least 1000 expected):"
+        " filings are stored and signed without a company",
+        "12 stored filings wait for analysis",
+    )
+    assert result.ok
+    assert india(indian_companies=1000).warnings == ()
+    # Not counted when the Indian feeds are off.
+    assert report().indian_companies is None and report().warnings == ()
+
+
+def test_the_printed_report_leads_with_warnings_and_shows_coverage(monkeypatch, capsys):
+    result = india(polled("bse_filings", items=10, kept=5, dropped=5))
+
+    async def run(settings, *, india_only=False):
+        return result
+
+    monkeypatch.setattr(daily, "run", run)
+    monkeypatch.setattr(daily, "configure_logging", lambda path: None)
+    assert daily.main([]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert list(printed)[:2] == ["ok", "warnings"] and len(printed["warnings"]) == 1
+    outcome = printed["india_run"]["outcomes"][0]
+    assert outcome["feeds"][0]["coverage"] == 0.5
+    assert "workflow_ids" not in outcome
+    result = result.model_copy(update={"coverage_strict": True})
+    assert daily.main([]) == 1
 
 
 def test_a_signing_key_from_the_environment_becomes_private_key_files():

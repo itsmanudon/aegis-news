@@ -118,8 +118,8 @@ async def test_runs_twice_and_after_an_interruption_without_duplicates(job_setti
     assert count(engine, SignedManifestRow.__table__) == 2
     assert count(engine, AnalysisRow.__table__) == analyses
 
-    # A run killed before it recorded completion: the article is submitted again, and the
-    # workflow's stable identities make the repeat a no-op.
+    # A run killed before it recorded completion: the document is signed, so the next run
+    # links it and submits nothing.
     with engine.begin() as connection:
         connection.execute(
             update(ProviderArticleRow.__table__)
@@ -128,7 +128,7 @@ async def test_runs_twice_and_after_an_interruption_without_duplicates(job_setti
         )
     third = await run(settings, {"newsdata": adapter})
     assert third.ok, third
-    assert (third.completed, third.already_done) == (1, 1)
+    assert (third.completed, third.already_done) == (0, 2)
     assert count(engine, DocumentRow.__table__) == 2
     assert count(engine, SignedManifestRow.__table__) == 2
     assert count(engine, AnalysisRow.__table__) == analyses
@@ -207,3 +207,123 @@ async def test_company_searches_stop_at_the_daily_budget(job_settings):
     assert len(adapter.queries) == 2
     errors = [o.error for r in report.company_runs for o in r.outcomes]
     assert errors == [None, "daily_budget_reached", "daily_budget_reached"]
+
+
+async def test_india_feeds_run_behind_the_switch_and_rerun_without_duplicates(job_settings):
+    """N1: recorded NSE and BSE fixtures through the real workflow, store and feed state."""
+    import httpx
+
+    from aegis.persistence.database import session_factory
+    from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds
+    from aegis.providers.persistence import FeedStateRow, ProviderEvidenceRow, ProviderStore
+    from tests.unit.test_india_feeds import Server
+
+    settings, engine = job_settings
+    off = await run(settings, {"newsdata": Headlines()})
+    assert off.india_run is None
+
+    feeds = load_feeds(Path("data/feeds/india.json"))
+    server = Server()
+    store = ProviderStore(session_factory(engine))
+
+    def adapters():
+        client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+        http = FeedHttp(client, feeds, store)
+        return client, {
+            name: FeedProvider(name, feeds, http, 50) for name in ("nse_filings", "bse_filings")
+        }
+
+    on = settings.model_copy(
+        update={"job_india_enabled": True, "job_india_providers": ["nse_filings", "bse_filings"]}
+    )
+    client, india = adapters()
+    async with client:
+        first = await run(on, india, india_only=True)
+    assert first.ok, first
+    assert first.run.outcomes == ()
+    assert first.india_run is not None
+    assert [o.submitted for o in first.india_run.outcomes] == [11, 3]
+    assert first.completed == 14
+    assert count(engine, DocumentRow.__table__) == 2 + 14
+    with engine.connect() as connection:
+        filings = [
+            row.metadata_value["filing"]
+            for row in connection.execute(select(ProviderEvidenceRow.__table__))
+            if row.metadata_value.get("filing")
+        ]
+        assert {f["venue"] for f in filings} == {"XNSE", "XBOM"}
+        assert any(f["symbol"] == "MEDIASSIST" for f in filings)
+        assert count(engine, FeedStateRow.__table__) == 6
+
+    # The next run is conditional: every feed answers 304, nothing new is submitted.
+    client, india = adapters()
+    async with client:
+        second = await run(on, india, india_only=True)
+    assert second.ok, second
+    assert second.india_run is not None
+    nse = second.india_run.outcomes[0]
+    assert [f.status for f in nse.feeds] == [304] * 5 and nse.fetched == 0
+    assert count(engine, DocumentRow.__table__) == 16
+
+
+async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_runs(
+    job_settings, monkeypatch
+):
+    """Every filing is stored in the first run; two are analysed in each."""
+    # Not about the company list: tests/integration/test_company_list.py is.
+    monkeypatch.setattr("aegis.intelligence.subjects.COMPANY_LIST", 0)
+    import httpx
+
+    from aegis.persistence.database import session_factory
+    from aegis.providers.feeds import FeedHttp, FeedProvider, load_feeds
+    from aegis.providers.persistence import ProviderStore
+    from tests.unit.test_india_feeds import Server
+
+    settings, engine = job_settings
+    settings = settings.model_copy(
+        update={
+            "job_india_enabled": True,
+            "job_india_providers": ["bse_filings"],
+            "job_india_analysis_limit": 2,
+        }
+    )
+    feeds = load_feeds(Path("data/feeds/india.json"))
+    store = ProviderStore(session_factory(engine))
+    server = Server()
+
+    async def poll():
+        # The second poll answers 304, so only the stored rows can supply the last filing.
+        async with httpx.AsyncClient(transport=httpx.MockTransport(server)) as client:
+            adapter = FeedProvider("bse_filings", feeds, FeedHttp(client, feeds, store), 50)
+            return await run(settings, {"bse_filings": adapter}, india_only=True)
+
+    first = await poll()
+    assert first.ok, first
+    assert first.india_run is not None
+    outcome = first.india_run.outcomes[0]
+    assert (outcome.fetched, outcome.submitted, outcome.deferred) == (3, 2, 1)
+    assert (first.completed, first.filings_resumed, first.filings_waiting) == (2, 0, 1)
+    assert first.warnings == ("1 stored filings wait for analysis",)
+    assert count(engine, ProviderArticleRow.__table__) == 3
+    assert count(engine, DocumentRow.__table__) == 2
+
+    second = await poll()
+    assert second.ok, second
+    assert (second.completed, second.filings_resumed, second.filings_waiting) == (1, 1, 0)
+    assert second.warnings == ()
+    assert count(engine, DocumentRow.__table__) == 3
+
+    # A signed filing its article does not name is linked, not analysed again. One that never
+    # finished is picked up again without the feed: tests/integration/test_job_wait.py.
+    with engine.begin() as connection:
+        connection.execute(
+            update(ProviderArticleRow.__table__)
+            .where(ProviderArticleRow.__table__.c.title.startswith("Mukka"))
+            .values(document_id=None)
+        )
+    third = await poll()
+    assert third.ok, third
+    assert (third.completed, third.filings_resumed) == (0, 0)
+    assert count(engine, DocumentRow.__table__) == 3
+    with engine.connect() as connection:
+        assert None not in set(connection.scalars(select(ProviderArticleRow.document_id)))

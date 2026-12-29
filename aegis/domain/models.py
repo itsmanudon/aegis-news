@@ -1,5 +1,6 @@
 """Canonical v1 records. No application, infrastructure or financial-signal imports."""
 
+from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
@@ -128,11 +129,21 @@ class AssetMapping(DomainRecord):
     identifier: NonEmpty
     venue: NonEmpty | None = None
     created_at: AwareDatetime
+    valid_from: date | None = Field(
+        default=None,
+        description="First day the mapping held, in the exchange's calendar. Null: unknown.",
+    )
+    valid_to: date | None = Field(
+        default=None,
+        description="First day the mapping no longer held. Null: no end has been seen.",
+    )
 
     @model_validator(mode="after")
     def check_venue(self) -> Self:
         if self.scheme == "exchange_symbol" and self.venue is None:
             raise ValueError("exchange symbols require a venue")
+        if self.valid_from and self.valid_to and self.valid_from >= self.valid_to:
+            raise ValueError("valid_from must precede valid_to")
         return self
 
 
@@ -143,6 +154,13 @@ class TopicResult(DomainRecord):
 
 
 class SentimentResult(DomainRecord):
+    """A sentiment prediction. The analysis's ``model_name`` says how far to trust it.
+
+    ``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a
+    fixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a
+    research feature. ``aegis-tone/...`` is the entity tone model of read contract v2.
+    """
+
     result_type: Literal["sentiment"] = "sentiment"
     label: Literal["positive", "neutral", "negative", "mixed"]
     score: float = Field(ge=-1, le=1, allow_inf_nan=False)
@@ -155,6 +173,81 @@ class EntityResolutionResult(DomainRecord):
     mention_id: MentionId
     entity_id: EntityId | None
     confidence: Confidence
+
+
+class EntityLinkResult(DomainRecord):
+    """One entity a document is about, its ISIN when listed, and how central it is.
+
+    ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in
+    professional news analytics; consumers usually keep 75 and above. ``basis`` says
+    where the entity was found: the filing's own company, the headline, or only the
+    body. ``method`` says how it was linked.
+    """
+
+    result_type: Literal["entity_link"] = "entity_link"
+    entity_id: EntityId
+    isin: str | None = Field(default=None, pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+    relevance: int = Field(ge=0, le=100)
+    basis: Literal["filing", "headline", "body"]
+    method: Literal["scrip_code", "company_name", "symbol", "headline_name", "resolution"]
+    mentions: int = Field(ge=0)
+
+
+IndiaEventLabel = Literal[
+    "results",
+    "guidance",
+    "order_win",
+    "acquisition_merger",
+    "fund_raise",
+    "dividend",
+    "buyback",
+    "bonus_split",
+    "rating_change",
+    "management_change",
+    "pledge",
+    "insider_trade",
+    "bulk_block_deal",
+    "regulatory_action",
+    "litigation",
+    "plant_disruption",
+    "sector_policy",
+    "board_meeting",
+    "routine",
+    "other",
+]
+
+
+class IndiaEventResult(DomainRecord):
+    """An event type from India taxonomy v2 (docs/event-taxonomy.md).
+
+    ``rule`` says where the label came from: the exchange feed itself (results, board
+    meetings, insider trading), the exchange's category for the filing, or keyword rules
+    over the headline and summary. ``category`` keeps the exchange's own text.
+    """
+
+    result_type: Literal["india_event"] = "india_event"
+    label: IndiaEventLabel
+    confidence: Confidence
+    rule: Literal["exchange_feed", "exchange_category", "keywords"]
+    category: str | None = Field(default=None, max_length=512)
+
+
+class NoveltyResult(DomainRecord):
+    """Near-duplicate cluster and novelty, for the document or for one linked entity.
+
+    The row without ``entity_id`` is the document's: its cluster, the earlier document it
+    nearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours
+    before this one that tell the same story; ``novelty`` is 100 for the first and halves
+    with each.
+    """
+
+    result_type: Literal["novelty"] = "novelty"
+    entity_id: EntityId | None = None
+    cluster_id: DocumentId
+    duplicate_of: DocumentId | None = None
+    similarity: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    earlier: int = Field(ge=0)
+    novelty: int = Field(ge=0, le=100)
 
 
 class EntityExtractionResult(DomainRecord):
@@ -199,6 +292,9 @@ ModelOutput = Annotated[
     | SentimentResult
     | EntityExtractionResult
     | EntityResolutionResult
+    | EntityLinkResult
+    | IndiaEventResult
+    | NoveltyResult
     | EmbeddingResult
     | EventExtractionResult
     | EventClassificationResult,
@@ -214,6 +310,9 @@ class AnalysisResult(DomainRecord):
         "sentiment",
         "entity_extraction",
         "entity_resolution",
+        "entity_link",
+        "india_event",
+        "novelty",
         "embedding",
         "event_extraction",
         "event_classification",

@@ -22,15 +22,27 @@ from aegis.contracts.feed import (
     FeedEvent,
     FeedInstrument,
     FeedItem,
+    FeedItemV2,
     FeedManifest,
     FeedWithdrawal,
+    MarketTiming,
 )
 from aegis.domain.ids import DocumentId
 from aegis.domain.models import AnalysisResult, EntityResolutionResult, EventExtractionResult
+from aegis.entities.validity import TIMEZONE, covers, document_day
 from aegis.ingestion.repository import source_value
+from aegis.intelligence import hold
+from aegis.intelligence.market_time import india_linked, market_timing
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import stable_id
 from aegis.intelligence.read_models import fingerprint, pack, unpack
+from aegis.intelligence.signals import (
+    V2_ANALYSES,
+    feed_kind,
+    link_entity_ids,
+    signals,
+    stored_types,
+)
 from aegis.persistence.models import (
     AnalysisRow,
     AssetMappingRow,
@@ -48,6 +60,9 @@ Position = tuple[int, str]
 START: Position = (-1, "")
 # Analyses a consumer stores. Extraction outputs quote the article and embeddings are
 # large, so neither is returned; event extraction only supplies each event's type.
+#
+# v1's sentiment is the word-list baseline (macro-F1 0.39 on 16 cases), kept only because v1
+# is frozen. It must not be used as a research feature: docs/feed.md, "v1 sentiment".
 FEED_ANALYSES = ("topic", "sentiment", "entity_resolution")
 CURSOR_MAXIMUM = 4096
 
@@ -89,7 +104,8 @@ def decode_position(value: str, filters: dict[str, Any]) -> Position:
 
 
 def linked_to_instrument(bound: datetime, listing: dict[str, str]) -> Any:
-    """Documents with an entity resolution that leads to a matching asset mapping.
+    """Documents with an entity resolution that leads to a matching asset mapping, valid on
+    the document's own day (``document_day``; LEAST ignores a missing published_at).
 
     ``listing`` narrows the mapping by scheme, venue or identifier; empty means any.
     """
@@ -101,10 +117,17 @@ def linked_to_instrument(bound: datetime, listing: dict[str, str]) -> Any:
           JOIN asset_mappings m ON m.entity_id = o->>'entity_id'
           WHERE a.document_id = documents.document_id
             AND a.analysis_type = 'entity_resolution'
-            AND a.available_at <= :listing_bound AND m.created_at <= :listing_bound"""
+            AND a.available_at <= :listing_bound AND m.created_at <= :listing_bound
+            AND daterange(m.valid_from, m.valid_to) @> (
+              LEAST(documents.published_at, documents.first_seen_at) AT TIME ZONE :listing_zone
+            )::date"""
         + clauses
         + ")"
-    ).bindparams(listing_bound=bound, **{f"listing_{k}": v for k, v in listing.items()})
+    ).bindparams(
+        listing_bound=bound,
+        listing_zone=TIMEZONE,
+        **{f"listing_{k}": v for k, v in listing.items()},
+    )
 
 
 def read(
@@ -114,6 +137,7 @@ def read(
     limit: int,
     listing: dict[str, str] | None = None,
     since: datetime | None = None,
+    kinds: tuple[str, ...] = FEED_ANALYSES,
 ) -> tuple[list[FeedItem], bool, Position]:
     """Up to ``limit`` bundles after ``after``, whether more exist, and where to resume.
 
@@ -122,12 +146,18 @@ def read(
 
     With ``listing`` given, even empty, only documents linked to an instrument are
     returned; its keys (scheme, venue, identifier) narrow which instrument.
+
+    ``kinds`` are the analysis types a bundle carries (v1: FEED_ANALYSES; v2:
+    signals.V2_ANALYSES).
     """
     query = (
         select(DocumentRow, IngestionRow.source_url)
         .join(IngestionRow, IngestionRow.ingestion_id == DocumentRow.ingestion_id)
+        .join(SourceRow, SourceRow.source_id == DocumentRow.source_id)
         .where(
             DocumentRow.signed_xid.is_not(None),
+            # Publishers whose terms the owner has not confirmed stay local.
+            hold.published(),
             # Only transactions that have ended: a running one may still commit below.
             DocumentRow.signed_xid < finished_below(),
             tuple_(DocumentRow.signed_xid, DocumentRow.document_id) > tuple_(*after),
@@ -204,7 +234,7 @@ def read(
         select(AnalysisRow)
         .where(
             AnalysisRow.document_id.in_(ids),
-            AnalysisRow.analysis_type.in_((*FEED_ANALYSES, "event_extraction")),
+            AnalysisRow.analysis_type.in_((*stored_types(kinds), "event_extraction")),
             AnalysisRow.available_at <= bound,
         )
         .order_by(AnalysisRow.available_at, AnalysisRow.analysis_id)
@@ -212,7 +242,7 @@ def read(
         if analysis_row.analysis_id not in current[analysis_row.document_id]:
             continue
         value = from_row(analysis_row)
-        if value.analysis_type in FEED_ANALYSES:
+        if feed_kind(value) in kinds:
             analyses[value.document_id].append(value)
         for index, output in enumerate(value.outputs):
             if isinstance(output, EventExtractionResult):
@@ -281,6 +311,7 @@ def read(
 
     items = []
     for document, source_url in rows:
+        day = document_day(document.published_at, document.first_seen_at)
         instruments = [
             FeedInstrument(
                 entity_id=entity.entity_id,
@@ -297,6 +328,7 @@ def read(
                 resolved[document.document_id].items()
             )
             for entity, mapping in mappings.get(entity_id, ())
+            if covers(mapping, day)
         ]
         gone = document.withdrawn_at is not None
         items.append(
@@ -344,3 +376,62 @@ def read(
             )
         )
     return items, more, resume
+
+
+def entity_names(session: Session, entity_ids: set[str]) -> dict[str, str]:
+    if not entity_ids:
+        return {}
+    return {
+        row.entity_id: row.canonical_name
+        for row in session.scalars(select(EntityRow).where(EntityRow.entity_id.in_(entity_ids)))
+    }
+
+
+def read_v2(
+    session: Session,
+    after: Position,
+    bound: datetime,
+    limit: int,
+    listing: dict[str, str] | None = None,
+    since: datetime | None = None,
+) -> tuple[list[FeedItemV2], bool, Position]:
+    """Read contract v2: the same documents, order and positions as ``read``, so a v1
+    cursor resumes a v2 sync, with v2's analyses and typed fields."""
+    items, more, resume = read(session, after, bound, limit, listing, since, V2_ANALYSES)
+    names = entity_names(session, link_entity_ids(a for i in items for a in i.analyses))
+    indian = india_linked(
+        session,
+        {
+            item.document.document_id: {e.entity_id for e in item.entities}
+            | link_entity_ids(item.analyses)
+            for item in items
+            if item.withdrawal is None
+        },
+        bound,
+    )
+    upgraded = []
+    for item in items:
+        links, india_event, novelty = signals(item.analyses, names)
+        document = item.document
+        timing = (
+            market_timing(document.published_at, document.first_seen_at)
+            if document.document_id in indian
+            else MarketTiming()
+        )
+        upgraded.append(
+            FeedItemV2(
+                **timing.model_dump(),
+                document=item.document,
+                source=item.source,
+                analyses=item.analyses,
+                entities=item.entities,
+                instruments=item.instruments,
+                events=item.events,
+                links=links,
+                india_event=india_event,
+                novelty=novelty,
+                manifests=item.manifests,
+                withdrawal=item.withdrawal,
+            )
+        )
+    return upgraded, more, resume

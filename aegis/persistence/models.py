@@ -1,12 +1,13 @@
 """Foundation storage schema. Domain/API models remain independent of the ORM."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -229,16 +230,23 @@ class AssetMappingRow(Versioned, Base):
     identifier: Mapped[str] = mapped_column(String(512))
     venue: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Days in the exchange's calendar; the end is exclusive. Null is unknown or still open
+    # (aegis/entities/validity.py).
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
     __table_args__ = (
         CheckConstraint(
             "scheme <> 'exchange_symbol' OR venue IS NOT NULL", name="asset_mapping_venue"
         ),
-        # A listing maps to one entity, so the entity is not part of the identity.
+        CheckConstraint("valid_from < valid_to", name="asset_mapping_validity"),
+        # An open listing maps to one entity, so the entity is not part of the identity.
+        # Closed periods may repeat the listing.
         Index(
-            "asset_mapping_listing",
+            "asset_mapping_listing_period",
             "scheme",
             "identifier",
             "venue",
+            "valid_to",
             unique=True,
             postgresql_nulls_not_distinct=True,
         ),

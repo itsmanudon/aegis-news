@@ -31,12 +31,14 @@ class NewsIngestionWorkflow:
             maximum_attempts=5,
             non_retryable_error_types=["InvalidIngestion"],
         )
+        # No schedule_to_close_timeout: it counts the time an activity waits for a free
+        # worker, so a long queue alone would fail a document. Each attempt is limited, and
+        # so is their number.
         ingestion_id = await workflow.execute_activity(
             "prepare_ingestion",
             args=[request_json, workflow.now().isoformat()],
             result_type=str,
             start_to_close_timeout=timedelta(seconds=60),
-            schedule_to_close_timeout=timedelta(minutes=5),
             retry_policy=retry,
         )
         document_json = await workflow.execute_activity(
@@ -44,7 +46,6 @@ class NewsIngestionWorkflow:
             ingestion_id,
             result_type=str,
             start_to_close_timeout=timedelta(seconds=30),
-            schedule_to_close_timeout=timedelta(minutes=3),
             retry_policy=retry,
         )
         result = await workflow.execute_activity(
@@ -52,7 +53,6 @@ class NewsIngestionWorkflow:
             document_json,
             result_type=dict[str, str],
             start_to_close_timeout=timedelta(seconds=30),
-            schedule_to_close_timeout=timedelta(minutes=3),
             retry_policy=retry,
         )
         result = cast(dict[str, str], result)
@@ -61,20 +61,31 @@ class NewsIngestionWorkflow:
         correlation_id = json.loads(request_json).get("correlation_id", "ingestion")
         run_key = workflow.info().workflow_id
         analysis_ids = []
-        for name in (
+        stages = [
             "analyze_entities",
             "analyze_topics",
             "analyze_sentiment",
             "generate_embedding",
             "resolve_entities",
-            "extract_events",
-        ):
+        ]
+        # Entity linking (N2a, 11 Dec 2026). A run started before it existed replays
+        # without it.
+        if workflow.patched("link-entities-v1"):
+            stages.append("link_entities")
+        # India event types, then near-duplicate clusters and novelty (N2b), which read
+        # this run's links and event types.
+        if workflow.patched("india-events-novelty-v1"):
+            stages += ["classify_india_events", "score_novelty"]
+        # Entity-level tone per linked company (N3g); reports "disabled" unless configured.
+        if workflow.patched("entity-tone-v1"):
+            stages.append("analyze_entity_tone")
+        stages.append("extract_events")
+        for name in stages:
             outcome = await workflow.execute_activity(
                 name,
                 args=[result["document_id"], run_key, correlation_id],
                 result_type=dict[str, str],
                 start_to_close_timeout=timedelta(minutes=3),
-                schedule_to_close_timeout=timedelta(minutes=5),
                 retry_policy=retry,
             )
             result[name] = outcome["status"]
@@ -85,7 +96,6 @@ class NewsIngestionWorkflow:
             args=[result["document_id"], run_key, analysis_ids],
             result_type=str,
             start_to_close_timeout=timedelta(seconds=60),
-            schedule_to_close_timeout=timedelta(minutes=3),
             retry_policy=retry,
         )
         return result

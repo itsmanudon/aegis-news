@@ -293,6 +293,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(intelligence.router, prefix="/api/v1")
     app.include_router(feed.router, prefix="/api/v1")
     app.include_router(providers.router, prefix="/api/v1")
+    # Read contract v2 (N3d): additive routes; v1 is unchanged.
+    app.include_router(product.router_v2, prefix="/api/v2")
+    app.include_router(feed.router_v2, prefix="/api/v2")
     instrument(app, settings)
     return app
 

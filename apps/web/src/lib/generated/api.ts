@@ -27,6 +27,9 @@ export interface paths {
         /**
          * Mappings
          * @description Mappings ordered by identifier, optionally narrowed to one entity or listing.
+         *
+         *     Closed mappings are included, with their dates, so a listing can appear more than once.
+         *     ``valid_on`` keeps those that may have held on a day; an unknown start passes.
          */
         get: operations["mappings_api_v1_assets_mappings_get"];
         put?: never;
@@ -687,6 +690,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/documents/{document_id}/intelligence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Intelligence V2
+         * @description One document's analysis bundle, read contract v2. Document-level sentiment is left
+         *     out (non-commercial models, docs/sentiment-licences.md); entity tone (N3g) stays.
+         */
+        get: operations["intelligence_v2_api_v2_documents__document_id__intelligence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/documents/{document_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Runs
+         * @description Every signed run of one document, oldest first, with the analyses each signed.
+         *
+         *     A feed bundle is the latest run only. The last run at ``as_of`` is what the feed said
+         *     about the document then. Without ``as_of``, now. The feed's rules hold: no article
+         *     text, no publisher on hold, and only times for a withdrawn document.
+         */
+        get: operations["document_runs_api_v2_documents__document_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/feed/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Documents V2
+         * @description Read contract v2: the v1 feed's documents and positions, without sentiment, with
+         *     ``links`` (company, ISIN, relevance, novelty), ``india_event`` and ``novelty``.
+         *
+         *     Parameters, paging and cursors are v1's; a v1 ``resume_cursor`` resumes here. The
+         *     publisher hold applies as in v1. See docs/feed.md, "Contract v2".
+         */
+        get: operations["documents_v2_api_v2_feed_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -733,7 +805,7 @@ export interface components {
              * Analysis Type
              * @enum {string}
              */
-            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "embedding" | "event_extraction" | "event_classification";
+            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "entity_link" | "india_event" | "novelty" | "embedding" | "event_extraction" | "event_classification";
             /**
              * Available At
              * Format: date-time
@@ -753,7 +825,7 @@ export interface components {
             /** Model Version */
             model_version: string;
             /** Outputs */
-            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
+            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EntityLinkResult"] | components["schemas"]["IndiaEventResult"] | components["schemas"]["NoveltyResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
             /** Provider */
             provider: string;
             /**
@@ -840,7 +912,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube";
+            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube" | "nse_filings" | "bse_filings" | "rss";
             /** Provider Item Id */
             provider_item_id?: string | null;
             /** Publisher Name */
@@ -872,6 +944,16 @@ export interface components {
              * @enum {string}
              */
             scheme: "exchange_symbol" | "isin" | "provider_id";
+            /**
+             * Valid From
+             * @description First day the mapping held, in the exchange's calendar. Null: unknown.
+             */
+            valid_from?: string | null;
+            /**
+             * Valid To
+             * @description First day the mapping no longer held. Null: no end has been seen.
+             */
+            valid_to?: string | null;
             /** Venue */
             venue?: string | null;
         };
@@ -1023,6 +1105,52 @@ export interface components {
             provenance: components["schemas"]["ProvenanceRecord"][];
             source: components["schemas"]["Source"];
         };
+        /**
+         * DocumentIntelligenceV2
+         * @description Read contract v2: v1's bundle without sentiment analyses (and their provenance),
+         *     plus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses, and
+         *     the feed's market timing fields.
+         */
+        DocumentIntelligenceV2: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            document: components["schemas"]["NewsDocument"];
+            /** Entities */
+            entities: components["schemas"]["Entity"][];
+            /** Events */
+            events: components["schemas"]["NewsEvent"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            /** Media */
+            media: components["schemas"]["MediaAsset"][];
+            /** Mentions */
+            mentions: components["schemas"]["EntityMention"][];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+            /**
+             * Observed Lag Seconds
+             * @description first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.
+             */
+            observed_lag_seconds?: number | null;
+            /** Provenance */
+            provenance: components["schemas"]["ProvenanceRecord"][];
+            /**
+             * Session
+             * @description NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.
+             */
+            session?: ("pre_open" | "regular" | "post_close" | "non_trading_day") | null;
+            source: components["schemas"]["Source"];
+            /**
+             * Stale On Arrival
+             * @description Whether the observed lag is above 48 hours. Null without a published_at.
+             */
+            stale_on_arrival?: boolean | null;
+            /**
+             * Tradable From
+             * @description First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.
+             */
+            tradable_from?: string | null;
+        };
         /** EmbeddingResult */
         EmbeddingResult: {
             /**
@@ -1085,6 +1213,46 @@ export interface components {
             start_offset: number;
             /** Surface */
             surface: string;
+        };
+        /**
+         * EntityLinkResult
+         * @description One entity a document is about, its ISIN when listed, and how central it is.
+         *
+         *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in
+         *     professional news analytics; consumers usually keep 75 and above. ``basis`` says
+         *     where the entity was found: the filing's own company, the headline, or only the
+         *     body. ``method`` says how it was linked.
+         */
+        EntityLinkResult: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "filing" | "headline" | "body";
+            /** Entity Id */
+            entity_id: string;
+            /** Isin */
+            isin?: string | null;
+            /** Mentions */
+            mentions: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "scrip_code" | "company_name" | "symbol" | "headline_name" | "resolution";
+            /** Relevance */
+            relevance: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "entity_link";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
         };
         /** EntityMention */
         EntityMention: {
@@ -1289,6 +1457,28 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /**
+         * FeedIndiaEvent
+         * @description The document's event type from India taxonomy v2 (docs/event-taxonomy.md).
+         */
+        FeedIndiaEvent: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Category */
+            category?: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "results" | "guidance" | "order_win" | "acquisition_merger" | "fund_raise" | "dividend" | "buyback" | "bonus_split" | "rating_change" | "management_change" | "pledge" | "insider_trade" | "bulk_block_deal" | "regulatory_action" | "litigation" | "plant_disruption" | "sector_policy" | "board_meeting" | "routine" | "other";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "exchange_feed" | "exchange_category" | "keywords";
+        };
         /** FeedInstrument */
         FeedInstrument: {
             /** Canonical Name */
@@ -1332,6 +1522,52 @@ export interface components {
             source: components["schemas"]["Source"];
             withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
         };
+        /**
+         * FeedItemV2
+         * @description A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and
+         *     ``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses
+         *     are in ``analyses`` too, so a consumer can check them against the signed manifest.
+         *     The market timing fields are derived from the document's times and are not signed.
+         */
+        FeedItemV2: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            document: components["schemas"]["FeedDocument"];
+            /** Entities */
+            entities: components["schemas"]["FeedEntity"][];
+            /** Events */
+            events: components["schemas"]["FeedEvent"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Instruments */
+            instruments: components["schemas"]["FeedInstrument"][];
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            /** Manifests */
+            manifests: components["schemas"]["FeedManifest"][];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+            /**
+             * Observed Lag Seconds
+             * @description first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.
+             */
+            observed_lag_seconds?: number | null;
+            /**
+             * Session
+             * @description NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.
+             */
+            session?: ("pre_open" | "regular" | "post_close" | "non_trading_day") | null;
+            source: components["schemas"]["Source"];
+            /**
+             * Stale On Arrival
+             * @description Whether the observed lag is above 48 hours. Null without a published_at.
+             */
+            stale_on_arrival?: boolean | null;
+            /**
+             * Tradable From
+             * @description First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.
+             */
+            tradable_from?: string | null;
+            withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
+        };
         /** FeedKey */
         FeedKey: {
             /**
@@ -1350,6 +1586,50 @@ export interface components {
             data: components["schemas"]["FeedKey"][];
             meta: components["schemas"]["ResponseMeta"];
         };
+        /**
+         * FeedLink
+         * @description One company the document is about, from the ``entity_link`` analysis.
+         *
+         *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75
+         *     and above for "about this company". ``novelty`` is this company's novelty for the
+         *     story (100 for the first story, halving with each earlier one), when scored.
+         *     ``available_at`` is when the ``entity_link`` analysis that made the link was available:
+         *     a reader that must not look ahead drops links with a later one.
+         */
+        FeedLink: {
+            /** Analysis Id */
+            analysis_id: string;
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "filing" | "headline" | "body";
+            /** Canonical Name */
+            canonical_name: string | null;
+            /** Earlier */
+            earlier?: number | null;
+            /** Entity Id */
+            entity_id: string;
+            /** Isin */
+            isin?: string | null;
+            /** Mentions */
+            mentions: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "scrip_code" | "company_name" | "symbol" | "headline_name" | "resolution";
+            /** Novelty */
+            novelty?: number | null;
+            /** Relevance */
+            relevance: number;
+            sentiment?: components["schemas"]["FeedTone"] | null;
+        };
         /** FeedManifest */
         FeedManifest: {
             /** Key Id */
@@ -1361,6 +1641,69 @@ export interface components {
              * Format: date-time
              */
             signed_at: string;
+        };
+        /**
+         * FeedNovelty
+         * @description The document's near-duplicate cluster and novelty (docs/event-taxonomy.md).
+         */
+        FeedNovelty: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Cluster Id */
+            cluster_id: string;
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Earlier */
+            earlier: number;
+            /** Novelty */
+            novelty: number;
+            /** Similarity */
+            similarity?: number | null;
+        };
+        /**
+         * FeedOutcome
+         * @description One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.
+         *
+         *     ``items`` is ``kept`` + ``excluded`` (the feed file leaves them out on purpose) +
+         *     ``skipped`` (malformed) + ``dropped`` (over the feed's limit).
+         */
+        FeedOutcome: {
+            /**
+             * Coverage
+             * @description Share of the items meant to be kept that were. None when no items were read.
+             */
+            readonly coverage: number | null;
+            /**
+             * Dropped
+             * @default 0
+             */
+            dropped: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Excluded
+             * @default 0
+             */
+            excluded: number;
+            /** Feed */
+            feed: string;
+            /**
+             * Items
+             * @default 0
+             */
+            items: number;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /** Status */
+            status?: number | null;
         };
         /** FeedResponse */
         FeedResponse: {
@@ -1375,6 +1718,74 @@ export interface components {
             pagination: components["schemas"]["CursorPagination"];
             /** Resume Cursor */
             resume_cursor: string;
+        };
+        /** FeedResponseV2 */
+        FeedResponseV2: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Data */
+            data: components["schemas"]["FeedItemV2"][];
+            meta: components["schemas"]["ResponseMeta"];
+            pagination: components["schemas"]["CursorPagination"];
+            /** Resume Cursor */
+            resume_cursor: string;
+        };
+        /**
+         * FeedRun
+         * @description One signed run of a document: the analyses it signed and v2's fields from them.
+         *
+         *     The feed served exactly this from ``manifest.signed_at`` until the next run was signed.
+         */
+        FeedRun: {
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisResult"][];
+            india_event: components["schemas"]["FeedIndiaEvent"] | null;
+            /** Links */
+            links: components["schemas"]["FeedLink"][];
+            manifest: components["schemas"]["FeedManifest"];
+            novelty: components["schemas"]["FeedNovelty"] | null;
+        };
+        /**
+         * FeedRunsResponse
+         * @description A document's signed runs up to ``as_of``, oldest first.
+         */
+        FeedRunsResponse: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Data */
+            data: components["schemas"]["FeedRun"][];
+            meta: components["schemas"]["ResponseMeta"];
+            pagination: components["schemas"]["CursorPagination"];
+            withdrawal?: components["schemas"]["FeedWithdrawal"] | null;
+        };
+        /**
+         * FeedTone
+         * @description This company's tone in the item, from the entity tone model (N3g).
+         *
+         *     ``score`` is P(positive) minus P(negative), from -1 to 1; ``confidence`` is the
+         *     chosen label's probability. ``model`` names the base it was trained from.
+         *     Absent when the stage is off or the company is named only in the body.
+         */
+        FeedTone: {
+            /** Analysis Id */
+            analysis_id: string;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "negative" | "neutral" | "positive";
+            /** Model */
+            model: string;
+            /** Score */
+            score: number;
         };
         /**
          * FeedWithdrawal
@@ -1428,6 +1839,41 @@ export interface components {
             scopes: string[];
             /** Subject */
             subject: string;
+        };
+        /**
+         * IndiaEventResult
+         * @description An event type from India taxonomy v2 (docs/event-taxonomy.md).
+         *
+         *     ``rule`` says where the label came from: the exchange feed itself (results, board
+         *     meetings, insider trading), the exchange's category for the filing, or keyword rules
+         *     over the headline and summary. ``category`` keeps the exchange's own text.
+         */
+        IndiaEventResult: {
+            /** Category */
+            category?: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "results" | "guidance" | "order_win" | "acquisition_merger" | "fund_raise" | "dividend" | "buyback" | "bonus_split" | "rating_change" | "management_change" | "pledge" | "insider_trade" | "bulk_block_deal" | "regulatory_action" | "litigation" | "plant_disruption" | "sector_policy" | "board_meeting" | "routine" | "other";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "india_event";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "exchange_feed" | "exchange_category" | "keywords";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
         };
         /** IngestionRequest */
         IngestionRequest: {
@@ -1612,6 +2058,40 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * NoveltyResult
+         * @description Near-duplicate cluster and novelty, for the document or for one linked entity.
+         *
+         *     The row without ``entity_id`` is the document's: its cluster, the earlier document it
+         *     nearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours
+         *     before this one that tell the same story; ``novelty`` is 100 for the first and halves
+         *     with each.
+         */
+        NoveltyResult: {
+            /** Cluster Id */
+            cluster_id: string;
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Earlier */
+            earlier: number;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Novelty */
+            novelty: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "novelty";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /** Similarity */
+            similarity?: number | null;
+        };
         /** ObjectReference */
         ObjectReference: {
             /** Bucket */
@@ -1685,12 +2165,22 @@ export interface components {
         /** ProviderOutcome */
         ProviderOutcome: {
             /**
+             * Deferred
+             * @default 0
+             */
+            deferred: number;
+            /**
              * Duplicates
              * @default 0
              */
             duplicates: number;
             /** Error */
             error?: string | null;
+            /**
+             * Feeds
+             * @default []
+             */
+            feeds: components["schemas"]["FeedOutcome"][];
             /**
              * Fetched
              * @default 0
@@ -1705,7 +2195,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube";
+            provider: "newsdata" | "gnews" | "newsapi" | "gdelt" | "youtube" | "nse_filings" | "bse_filings" | "rss";
             /**
              * Requests
              * @default 0
@@ -1828,9 +2318,9 @@ export interface components {
             /**
              * Api Version
              * @default v1
-             * @constant
+             * @enum {string}
              */
-            api_version: "v1";
+            api_version: "v1" | "v2";
             /** Request Id */
             request_id: string;
         };
@@ -1844,7 +2334,14 @@ export interface components {
              */
             label: "positive" | "neutral" | "negative" | "mixed";
         };
-        /** SentimentResult */
+        /**
+         * SentimentResult
+         * @description A sentiment prediction. The analysis's ``model_name`` says how far to trust it.
+         *
+         *     ``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a
+         *     fixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a
+         *     research feature. ``aegis-tone/...`` is the entity tone model of read contract v2.
+         */
         SentimentResult: {
             /** Confidence */
             confidence: number;
@@ -1896,6 +2393,11 @@ export interface components {
         /** SingleResponse[AnalyticsReport] */
         SingleResponse_AnalyticsReport_: {
             data: components["schemas"]["AnalyticsReport"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** SingleResponse[DocumentIntelligenceV2] */
+        SingleResponse_DocumentIntelligenceV2_: {
+            data: components["schemas"]["DocumentIntelligenceV2"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** SingleResponse[DocumentIntelligence] */
@@ -2277,6 +2779,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string | null;
                 as_of?: string | null;
+                valid_on?: string | null;
                 entity_id?: string | null;
                 scheme?: ("exchange_symbol" | "isin" | "provider_id") | null;
                 venue?: string | null;
@@ -3875,6 +4378,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SingleResponse_dict_str__str__"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    intelligence_v2_api_v2_documents__document_id__intelligence_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleResponse_DocumentIntelligenceV2_"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_runs_api_v2_documents__document_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedRunsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    documents_v2_api_v2_feed_documents_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+                since?: string | null;
+                mapped?: boolean;
+                scheme?: ("exchange_symbol" | "isin" | "provider_id") | null;
+                venue?: string | null;
+                identifier?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedResponseV2"];
                 };
             };
             /** @description Unprocessable Entity */

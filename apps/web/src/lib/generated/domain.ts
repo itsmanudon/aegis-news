@@ -46,6 +46,49 @@ export interface components {
             /** Surface */
             surface: string;
         };
+        /**
+         * EntityLinkResult
+         * @description One entity a document is about, its ISIN when listed, and how central it is.
+         *
+         *     ``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in
+         *     professional news analytics; consumers usually keep 75 and above. ``basis`` says
+         *     where the entity was found: the filing's own company, the headline, or only the
+         *     body. ``method`` says how it was linked.
+         */
+        EntityLinkResult: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "filing" | "headline" | "body";
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Isin
+             * @default null
+             */
+            isin: string | null;
+            /** Mentions */
+            mentions: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "scrip_code" | "company_name" | "symbol" | "headline_name" | "resolution";
+            /** Relevance */
+            relevance: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "entity_link";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+        };
         /** EntityResolutionResult */
         EntityResolutionResult: {
             /** Confidence */
@@ -115,7 +158,95 @@ export interface components {
              */
             schema_version: "1";
         };
-        /** SentimentResult */
+        /**
+         * IndiaEventResult
+         * @description An event type from India taxonomy v2 (docs/event-taxonomy.md).
+         *
+         *     ``rule`` says where the label came from: the exchange feed itself (results, board
+         *     meetings, insider trading), the exchange's category for the filing, or keyword rules
+         *     over the headline and summary. ``category`` keeps the exchange's own text.
+         */
+        IndiaEventResult: {
+            /**
+             * Category
+             * @default null
+             */
+            category: string | null;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "results" | "guidance" | "order_win" | "acquisition_merger" | "fund_raise" | "dividend" | "buyback" | "bonus_split" | "rating_change" | "management_change" | "pledge" | "insider_trade" | "bulk_block_deal" | "regulatory_action" | "litigation" | "plant_disruption" | "sector_policy" | "board_meeting" | "routine" | "other";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "india_event";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "exchange_feed" | "exchange_category" | "keywords";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+        };
+        /**
+         * NoveltyResult
+         * @description Near-duplicate cluster and novelty, for the document or for one linked entity.
+         *
+         *     The row without ``entity_id`` is the document's: its cluster, the earlier document it
+         *     nearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours
+         *     before this one that tell the same story; ``novelty`` is 100 for the first and halves
+         *     with each.
+         */
+        NoveltyResult: {
+            /** Cluster Id */
+            cluster_id: string;
+            /**
+             * Duplicate Of
+             * @default null
+             */
+            duplicate_of: string | null;
+            /** Earlier */
+            earlier: number;
+            /**
+             * Entity Id
+             * @default null
+             */
+            entity_id: string | null;
+            /** Novelty */
+            novelty: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            result_type: "novelty";
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: "1";
+            /**
+             * Similarity
+             * @default null
+             */
+            similarity: number | null;
+        };
+        /**
+         * SentimentResult
+         * @description A sentiment prediction. The analysis's ``model_name`` says how far to trust it.
+         *
+         *     ``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a
+         *     fixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a
+         *     research feature. ``aegis-tone/...`` is the entity tone model of read contract v2.
+         */
         SentimentResult: {
             /** Confidence */
             confidence: number;
@@ -169,7 +300,7 @@ export interface components {
              * Analysis Type
              * @enum {string}
              */
-            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "embedding" | "event_extraction" | "event_classification";
+            analysis_type: "topic" | "sentiment" | "entity_extraction" | "entity_resolution" | "entity_link" | "india_event" | "novelty" | "embedding" | "event_extraction" | "event_classification";
             /**
              * Available At
              * Format: date-time
@@ -189,7 +320,7 @@ export interface components {
             /** Model Version */
             model_version: string;
             /** Outputs */
-            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
+            outputs: (components["schemas"]["TopicResult"] | components["schemas"]["SentimentResult"] | components["schemas"]["EntityExtractionResult"] | components["schemas"]["EntityResolutionResult"] | components["schemas"]["EntityLinkResult"] | components["schemas"]["IndiaEventResult"] | components["schemas"]["NoveltyResult"] | components["schemas"]["EmbeddingResult"] | components["schemas"]["EventExtractionResult"] | components["schemas"]["EventClassificationResult"])[];
             /** Provider */
             provider: string;
             /**
@@ -223,6 +354,18 @@ export interface components {
              * @enum {string}
              */
             scheme: "exchange_symbol" | "isin" | "provider_id";
+            /**
+             * Valid From
+             * @description First day the mapping held, in the exchange's calendar. Null: unknown.
+             * @default null
+             */
+            valid_from: string | null;
+            /**
+             * Valid To
+             * @description First day the mapping no longer held. Null: no end has been seen.
+             * @default null
+             */
+            valid_to: string | null;
             /**
              * Venue
              * @default null

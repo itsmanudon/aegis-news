@@ -44,7 +44,9 @@ def identity(prefix, number):
     return f"{prefix}_{UUID(int=number)}"
 
 
-def seed_doc(session, number, created, signed=None, last_signed=None, analyses=()):
+def seed_doc(
+    session, number, created, signed=None, last_signed=None, analyses=(), source=1, url=None
+):
     raw_id, ingestion_id = identity("raw", number), identity("ing", number)
     session.add(
         RawObjectRow(
@@ -61,9 +63,9 @@ def seed_doc(session, number, created, signed=None, last_signed=None, analyses=(
     session.add(
         IngestionRow(
             ingestion_id=ingestion_id,
-            source_id=identity("src", 1),
+            source_id=identity("src", source),
             raw_object_id=raw_id,
-            source_url=f"https://example.test/story/{number}",
+            source_url=url or f"https://example.test/story/{number}",
             first_seen_at=created,
             ingested_at=created,
             idempotency_key=str(number),
@@ -74,7 +76,7 @@ def seed_doc(session, number, created, signed=None, last_signed=None, analyses=(
         DocumentRow(
             document_id=identity("doc", number),
             ingestion_id=ingestion_id,
-            source_id=identity("src", 1),
+            source_id=identity("src", source),
             title=f"Original Synthetic Story {number}",
             text=f"{BODY} {number}",
             language="en",
@@ -573,3 +575,26 @@ def test_a_withdrawn_document_returns_once_as_a_tombstone(corpus):
     assert item["manifests"]  # the signatures are kept
     # Withdrawing again did not move it: the next sync is empty.
     assert client.get(FEED, params={"cursor": later["resume_cursor"]}).json()["data"] == []
+
+
+def test_publishers_on_hold_stay_out_of_the_feed(corpus):
+    """Headlines from publishers whose terms are unconfirmed (board O7) are never sent."""
+    client, repository = corpus
+    with repository.sessions.begin() as session:
+        session.add(
+            SourceRow(
+                source_id=identity("src", 2),
+                name="The Economic Times",
+                kind="feed",
+                url="https://economictimes.indiatimes.com/",
+                created_at=at(1),
+            )
+        )
+        session.flush()
+        seed_doc(session, 6, at(7), at(13), source=2)
+        # A held publisher's link under another source is held too.
+        seed_doc(
+            session, 7, at(7), at(13), url="https://www.business-standard.com/markets/x-1.html"
+        )
+    payload = client.get(FEED).json()
+    assert ids(payload) == docs(1, 2, 3, 5)

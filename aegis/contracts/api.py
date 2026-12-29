@@ -10,7 +10,7 @@ class Contract(BaseModel):
 
 class ResponseMeta(Contract):
     request_id: str = Field(min_length=1, max_length=128)
-    api_version: Literal["v1"] = "v1"
+    api_version: Literal["v1", "v2"] = "v1"
 
 
 class SingleResponse[T](Contract):

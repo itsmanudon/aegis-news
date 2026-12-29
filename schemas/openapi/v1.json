@@ -15,6 +15,9 @@
               "sentiment",
               "entity_extraction",
               "entity_resolution",
+              "entity_link",
+              "india_event",
+              "novelty",
               "embedding",
               "event_extraction",
               "event_classification"
@@ -60,9 +63,12 @@
                 "mapping": {
                   "embedding": "#/components/schemas/EmbeddingResult",
                   "entity_extraction": "#/components/schemas/EntityExtractionResult",
+                  "entity_link": "#/components/schemas/EntityLinkResult",
                   "entity_resolution": "#/components/schemas/EntityResolutionResult",
                   "event_classification": "#/components/schemas/EventClassificationResult",
                   "event_extraction": "#/components/schemas/EventExtractionResult",
+                  "india_event": "#/components/schemas/IndiaEventResult",
+                  "novelty": "#/components/schemas/NoveltyResult",
                   "sentiment": "#/components/schemas/SentimentResult",
                   "topic": "#/components/schemas/TopicResult"
                 },
@@ -80,6 +86,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/EntityResolutionResult"
+                },
+                {
+                  "$ref": "#/components/schemas/EntityLinkResult"
+                },
+                {
+                  "$ref": "#/components/schemas/IndiaEventResult"
+                },
+                {
+                  "$ref": "#/components/schemas/NoveltyResult"
                 },
                 {
                   "$ref": "#/components/schemas/EmbeddingResult"
@@ -329,7 +344,10 @@
               "gnews",
               "newsapi",
               "gdelt",
-              "youtube"
+              "youtube",
+              "nse_filings",
+              "bse_filings",
+              "rss"
             ],
             "title": "Provider",
             "type": "string"
@@ -414,6 +432,32 @@
             ],
             "title": "Scheme",
             "type": "string"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping held, in the exchange's calendar. Null: unknown.",
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping no longer held. Null: no end has been seen.",
+            "title": "Valid To"
           },
           "venue": {
             "anyOf": [
@@ -898,6 +942,157 @@
         "title": "DocumentIntelligence",
         "type": "object"
       },
+      "DocumentIntelligenceV2": {
+        "additionalProperties": false,
+        "description": "Read contract v2: v1's bundle without sentiment analyses (and their provenance),\nplus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses, and\nthe feed's market timing fields.",
+        "properties": {
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResult"
+            },
+            "title": "Analyses",
+            "type": "array"
+          },
+          "document": {
+            "$ref": "#/components/schemas/NewsDocument"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/Entity"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/NewsEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "india_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedIndiaEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FeedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/MediaAsset"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/EntityMention"
+            },
+            "title": "Mentions",
+            "type": "array"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedNovelty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.",
+            "title": "Observed Lag Seconds"
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceRecord"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pre_open",
+                  "regular",
+                  "post_close",
+                  "non_trading_day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.",
+            "title": "Session"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "stale_on_arrival": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the observed lag is above 48 hours. Null without a published_at.",
+            "title": "Stale On Arrival"
+          },
+          "tradable_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.",
+            "title": "Tradable From"
+          }
+        },
+        "required": [
+          "document",
+          "source",
+          "analyses",
+          "mentions",
+          "entities",
+          "events",
+          "media",
+          "provenance",
+          "links",
+          "india_event",
+          "novelty"
+        ],
+        "title": "DocumentIntelligenceV2",
+        "type": "object"
+      },
       "EmbeddingResult": {
         "additionalProperties": false,
         "properties": {
@@ -1035,6 +1230,81 @@
           "confidence"
         ],
         "title": "EntityExtractionResult",
+        "type": "object"
+      },
+      "EntityLinkResult": {
+        "additionalProperties": false,
+        "description": "One entity a document is about, its ISIN when listed, and how central it is.\n\n``relevance`` runs from 0 (a passing mention) to 100 (the story's subject), as in\nprofessional news analytics; consumers usually keep 75 and above. ``basis`` says\nwhere the entity was found: the filing's own company, the headline, or only the\nbody. ``method`` says how it was linked.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "filing",
+              "headline",
+              "body"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^ent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "mentions": {
+            "minimum": 0.0,
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "scrip_code",
+              "company_name",
+              "symbol",
+              "headline_name",
+              "resolution"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "relevance": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Relevance",
+            "type": "integer"
+          },
+          "result_type": {
+            "const": "entity_link",
+            "default": "entity_link",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "relevance",
+          "basis",
+          "method",
+          "mentions"
+        ],
+        "title": "EntityLinkResult",
         "type": "object"
       },
       "EntityMention": {
@@ -1564,6 +1834,78 @@
         "title": "FeedEvent",
         "type": "object"
       },
+      "FeedIndiaEvent": {
+        "additionalProperties": false,
+        "description": "The document's event type from India taxonomy v2 (docs/event-taxonomy.md).",
+        "properties": {
+          "analysis_id": {
+            "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "enum": [
+              "results",
+              "guidance",
+              "order_win",
+              "acquisition_merger",
+              "fund_raise",
+              "dividend",
+              "buyback",
+              "bonus_split",
+              "rating_change",
+              "management_change",
+              "pledge",
+              "insider_trade",
+              "bulk_block_deal",
+              "regulatory_action",
+              "litigation",
+              "plant_disruption",
+              "sector_policy",
+              "board_meeting",
+              "routine",
+              "other"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "rule": {
+            "enum": [
+              "exchange_feed",
+              "exchange_category",
+              "keywords"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "confidence",
+          "rule",
+          "analysis_id"
+        ],
+        "title": "FeedIndiaEvent",
+        "type": "object"
+      },
       "FeedInstrument": {
         "additionalProperties": false,
         "properties": {
@@ -1714,6 +2056,159 @@
         "title": "FeedItem",
         "type": "object"
       },
+      "FeedItemV2": {
+        "additionalProperties": false,
+        "description": "A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and\n``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses\nare in ``analyses`` too, so a consumer can check them against the signed manifest.\nThe market timing fields are derived from the document's times and are not signed.",
+        "properties": {
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResult"
+            },
+            "title": "Analyses",
+            "type": "array"
+          },
+          "document": {
+            "$ref": "#/components/schemas/FeedDocument"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEntity"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "india_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedIndiaEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instruments": {
+            "items": {
+              "$ref": "#/components/schemas/FeedInstrument"
+            },
+            "title": "Instruments",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FeedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "manifests": {
+            "items": {
+              "$ref": "#/components/schemas/FeedManifest"
+            },
+            "title": "Manifests",
+            "type": "array"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedNovelty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.",
+            "title": "Observed Lag Seconds"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pre_open",
+                  "regular",
+                  "post_close",
+                  "non_trading_day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.",
+            "title": "Session"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "stale_on_arrival": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the observed lag is above 48 hours. Null without a published_at.",
+            "title": "Stale On Arrival"
+          },
+          "tradable_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.",
+            "title": "Tradable From"
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "source",
+          "analyses",
+          "entities",
+          "instruments",
+          "events",
+          "links",
+          "india_event",
+          "novelty",
+          "manifests"
+        ],
+        "title": "FeedItemV2",
+        "type": "object"
+      },
       "FeedKey": {
         "additionalProperties": false,
         "properties": {
@@ -1764,6 +2259,130 @@
         "title": "FeedKeysResponse",
         "type": "object"
       },
+      "FeedLink": {
+        "additionalProperties": false,
+        "description": "One company the document is about, from the ``entity_link`` analysis.\n\n``relevance`` runs from 0 (a passing mention) to 100 (the story's subject); keep 75\nand above for \"about this company\". ``novelty`` is this company's novelty for the\nstory (100 for the first story, halving with each earlier one), when scored.\n``available_at`` is when the ``entity_link`` analysis that made the link was available:\na reader that must not look ahead drops links with a later one.",
+        "properties": {
+          "analysis_id": {
+            "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "available_at": {
+            "format": "date-time",
+            "title": "Available At",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "filing",
+              "headline",
+              "body"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "canonical_name": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Name"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier"
+          },
+          "entity_id": {
+            "pattern": "^ent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "mentions": {
+            "minimum": 0.0,
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "scrip_code",
+              "company_name",
+              "symbol",
+              "headline_name",
+              "resolution"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novelty"
+          },
+          "relevance": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Relevance",
+            "type": "integer"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedTone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entity_id",
+          "canonical_name",
+          "relevance",
+          "basis",
+          "method",
+          "mentions",
+          "analysis_id",
+          "available_at"
+        ],
+        "title": "FeedLink",
+        "type": "object"
+      },
       "FeedManifest": {
         "additionalProperties": false,
         "properties": {
@@ -1790,6 +2409,141 @@
           "signed_at"
         ],
         "title": "FeedManifest",
+        "type": "object"
+      },
+      "FeedNovelty": {
+        "additionalProperties": false,
+        "description": "The document's near-duplicate cluster and novelty (docs/event-taxonomy.md).",
+        "properties": {
+          "analysis_id": {
+            "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "cluster_id": {
+            "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "earlier": {
+            "minimum": 0.0,
+            "title": "Earlier",
+            "type": "integer"
+          },
+          "novelty": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Novelty",
+            "type": "integer"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "earlier",
+          "novelty",
+          "analysis_id"
+        ],
+        "title": "FeedNovelty",
+        "type": "object"
+      },
+      "FeedOutcome": {
+        "description": "One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.\n\n``items`` is ``kept`` + ``excluded`` (the feed file leaves them out on purpose) +\n``skipped`` (malformed) + ``dropped`` (over the feed's limit).",
+        "properties": {
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of the items meant to be kept that were. None when no items were read.",
+            "readOnly": true,
+            "title": "Coverage"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "excluded": {
+            "default": 0,
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "feed": {
+            "title": "Feed",
+            "type": "string"
+          },
+          "items": {
+            "default": 0,
+            "title": "Items",
+            "type": "integer"
+          },
+          "kept": {
+            "default": 0,
+            "title": "Kept",
+            "type": "integer"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "feed",
+          "coverage"
+        ],
+        "title": "FeedOutcome",
         "type": "object"
       },
       "FeedResponse": {
@@ -1827,6 +2581,184 @@
           "meta"
         ],
         "title": "FeedResponse",
+        "type": "object"
+      },
+      "FeedResponseV2": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItemV2"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/CursorPagination"
+          },
+          "resume_cursor": {
+            "minLength": 1,
+            "title": "Resume Cursor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "as_of",
+          "pagination",
+          "resume_cursor",
+          "meta"
+        ],
+        "title": "FeedResponseV2",
+        "type": "object"
+      },
+      "FeedRun": {
+        "additionalProperties": false,
+        "description": "One signed run of a document: the analyses it signed and v2's fields from them.\n\nThe feed served exactly this from ``manifest.signed_at`` until the next run was signed.",
+        "properties": {
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisResult"
+            },
+            "title": "Analyses",
+            "type": "array"
+          },
+          "india_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedIndiaEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/FeedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/FeedManifest"
+          },
+          "novelty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedNovelty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "manifest",
+          "analyses",
+          "links",
+          "india_event",
+          "novelty"
+        ],
+        "title": "FeedRun",
+        "type": "object"
+      },
+      "FeedRunsResponse": {
+        "additionalProperties": false,
+        "description": "A document's signed runs up to ``as_of``, oldest first.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FeedRun"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/CursorPagination"
+          },
+          "withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "as_of",
+          "pagination",
+          "meta"
+        ],
+        "title": "FeedRunsResponse",
+        "type": "object"
+      },
+      "FeedTone": {
+        "additionalProperties": false,
+        "description": "This company's tone in the item, from the entity tone model (N3g).\n\n``score`` is P(positive) minus P(negative), from -1 to 1; ``confidence`` is the\nchosen label's probability. ``model`` names the base it was trained from.\nAbsent when the stage is off or the company is named only in the body.",
+        "properties": {
+          "analysis_id": {
+            "pattern": "^ana_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Analysis Id",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "enum": [
+              "negative",
+              "neutral",
+              "positive"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 1.0,
+            "minimum": -1.0,
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "score",
+          "confidence",
+          "model",
+          "analysis_id"
+        ],
+        "title": "FeedTone",
         "type": "object"
       },
       "FeedWithdrawal": {
@@ -1938,6 +2870,84 @@
           "scopes"
         ],
         "title": "IdentityResponse",
+        "type": "object"
+      },
+      "IndiaEventResult": {
+        "additionalProperties": false,
+        "description": "An event type from India taxonomy v2 (docs/event-taxonomy.md).\n\n``rule`` says where the label came from: the exchange feed itself (results, board\nmeetings, insider trading), the exchange's category for the filing, or keyword rules\nover the headline and summary. ``category`` keeps the exchange's own text.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "label": {
+            "enum": [
+              "results",
+              "guidance",
+              "order_win",
+              "acquisition_merger",
+              "fund_raise",
+              "dividend",
+              "buyback",
+              "bonus_split",
+              "rating_change",
+              "management_change",
+              "pledge",
+              "insider_trade",
+              "bulk_block_deal",
+              "regulatory_action",
+              "litigation",
+              "plant_disruption",
+              "sector_policy",
+              "board_meeting",
+              "routine",
+              "other"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "result_type": {
+            "const": "india_event",
+            "default": "india_event",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "rule": {
+            "enum": [
+              "exchange_feed",
+              "exchange_category",
+              "keywords"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "confidence",
+          "rule"
+        ],
+        "title": "IndiaEventResult",
         "type": "object"
       },
       "IngestionRequest": {
@@ -2401,6 +3411,84 @@
         "title": "NewsEvent",
         "type": "object"
       },
+      "NoveltyResult": {
+        "additionalProperties": false,
+        "description": "Near-duplicate cluster and novelty, for the document or for one linked entity.\n\nThe row without ``entity_id`` is the document's: its cluster, the earlier document it\nnearly duplicates and how similar they are. ``earlier`` counts stories in the 24 hours\nbefore this one that tell the same story; ``novelty`` is 100 for the first and halves\nwith each.",
+        "properties": {
+          "cluster_id": {
+            "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "earlier": {
+            "minimum": 0.0,
+            "title": "Earlier",
+            "type": "integer"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "pattern": "^ent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "novelty": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Novelty",
+            "type": "integer"
+          },
+          "result_type": {
+            "const": "novelty",
+            "default": "novelty",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "earlier",
+          "novelty"
+        ],
+        "title": "NoveltyResult",
+        "type": "object"
+      },
       "ObjectReference": {
         "additionalProperties": false,
         "properties": {
@@ -2591,6 +3679,11 @@
       },
       "ProviderOutcome": {
         "properties": {
+          "deferred": {
+            "default": 0,
+            "title": "Deferred",
+            "type": "integer"
+          },
           "duplicates": {
             "default": 0,
             "title": "Duplicates",
@@ -2606,6 +3699,14 @@
               }
             ],
             "title": "Error"
+          },
+          "feeds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FeedOutcome"
+            },
+            "title": "Feeds",
+            "type": "array"
           },
           "fetched": {
             "default": 0,
@@ -2623,7 +3724,10 @@
               "gnews",
               "newsapi",
               "gdelt",
-              "youtube"
+              "youtube",
+              "nse_filings",
+              "bse_filings",
+              "rss"
             ],
             "title": "Provider",
             "type": "string"
@@ -2872,8 +3976,11 @@
         "additionalProperties": false,
         "properties": {
           "api_version": {
-            "const": "v1",
             "default": "v1",
+            "enum": [
+              "v1",
+              "v2"
+            ],
             "title": "Api Version",
             "type": "string"
           },
@@ -2918,6 +4025,7 @@
       },
       "SentimentResult": {
         "additionalProperties": false,
+        "description": "A sentiment prediction. The analysis's ``model_name`` says how far to trust it.\n\n``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a\nfixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a\nresearch feature. ``aegis-tone/...`` is the entity tone model of read contract v2.",
         "properties": {
           "confidence": {
             "maximum": 1.0,
@@ -3053,6 +4161,23 @@
           "meta"
         ],
         "title": "SingleResponse[AnalyticsReport]",
+        "type": "object"
+      },
+      "SingleResponse_DocumentIntelligenceV2_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DocumentIntelligenceV2"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SingleResponse[DocumentIntelligenceV2]",
         "type": "object"
       },
       "SingleResponse_DocumentIntelligence_": {
@@ -4055,7 +5180,7 @@
     },
     "/api/v1/assets/mappings": {
       "get": {
-        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.",
+        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.\n\nClosed mappings are included, with their dates, so a listing can appear more than once.\n``valid_on`` keeps those that may have held on a day; an unknown start passes.",
         "operationId": "mappings_api_v1_assets_mappings_get",
         "parameters": [
           {
@@ -4102,6 +5227,23 @@
                 }
               ],
               "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "valid_on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Valid On"
             }
           },
           {
@@ -7154,6 +8296,348 @@
         "summary": "Delete Video",
         "tags": [
           "providers"
+        ]
+      }
+    },
+    "/api/v2/documents/{document_id}/intelligence": {
+      "get": {
+        "description": "One document's analysis bundle, read contract v2. Document-level sentiment is left\nout (non-commercial models, docs/sentiment-licences.md); entity tone (N3g) stays.",
+        "operationId": "intelligence_v2_api_v2_documents__document_id__intelligence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SingleResponse_DocumentIntelligenceV2_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intelligence V2",
+        "tags": [
+          "product v2"
+        ]
+      }
+    },
+    "/api/v2/documents/{document_id}/runs": {
+      "get": {
+        "description": "Every signed run of one document, oldest first, with the analyses each signed.\n\nA feed bundle is the latest run only. The last run at ``as_of`` is what the feed said\nabout the document then. Without ``as_of``, now. The feed's rules hold: no article\ntext, no publisher on hold, and only times for a withdrawn document.",
+        "operationId": "document_runs_api_v2_documents__document_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "pattern": "^doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedRunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Document Runs",
+        "tags": [
+          "feed v2"
+        ]
+      }
+    },
+    "/api/v2/feed/documents": {
+      "get": {
+        "description": "Read contract v2: the v1 feed's documents and positions, without sentiment, with\n``links`` (company, ISIN, relevance, novelty), ``india_event`` and ``novelty``.\n\nParameters, paging and cursors are v1's; a v1 ``resume_cursor`` resumes here. The\npublisher hold applies as in v1. See docs/feed.md, \"Contract v2\".",
+        "operationId": "documents_v2_api_v2_feed_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mapped",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mapped",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scheme",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exchange_symbol",
+                    "isin",
+                    "provider_id"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scheme"
+            }
+          },
+          {
+            "in": "query",
+            "name": "venue",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Venue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "identifier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Identifier"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedResponseV2"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Documents V2",
+        "tags": [
+          "feed v2"
         ]
       }
     },

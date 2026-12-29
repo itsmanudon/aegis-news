@@ -24,6 +24,22 @@ main <- dev <- feat/* | fix/* | chore/*
 - Keep dependency stores, caches, build outputs and temporary test reports out of Git.
 - Never move or recreate existing release tags.
 
+## Sources
+
+- Never scrape linked publisher pages or download media (`aegis/providers/adapters.py`).
+  Feed collectors (`aegis/providers/feeds.py`, docs/india-sources.md) request only the URLs
+  in `data/feeds/india.json` and their hosts' robots.txt, once per run. Add a feed there,
+  with its robots and terms outcome in `note`, never in code.
+- If an exchange or publisher refuses plain requests (403, 429, a browser-only session),
+  leave the feed off and report it. Do not work around it.
+- Tests use recorded fixtures (`tests/fixtures/feeds/`); real network calls happen only in
+  an explicit local run.
+- Kite data never goes into Aegis. The Indian company list comes from exchange files
+  (`scripts/india_instruments.py`, docs/instruments.md).
+- A publisher whose terms the owner has not confirmed stays local: list it in
+  `aegis/intelligence/hold.py` so the feed leaves it out (docs/feed.md). Only the owner
+  takes one off that list.
+
 ## graphify
 
 - **graphify** (`~/.Codex/skills/graphify/SKILL.md`) converts input into a knowledge graph.

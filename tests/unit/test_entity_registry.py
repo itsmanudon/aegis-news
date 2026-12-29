@@ -103,6 +103,9 @@ DISAMBIGUATION = [
     ("Sap", None, "SAP SE", (), False),  # short: only as written
     ("Visa", None, "Visa Inc.", (), True),
     ("VISA", None, "Visa Inc.", (), False),
+    ("VISA", None, "Visa Inc.", ("Visa",), False),  # capitals match an alias, not the name
+    ("SBI", None, "State Bank of India", ("SBI",), True),  # an acronym alias, written as one
+    ("sbi", None, "State Bank of India", ("SBI",), False),
     ("Amazon", None, "Amazon.com, Inc.", (), False),  # needs an alias
     ("Amazon", None, "Amazon.com, Inc.", ("Amazon",), True),
     ("Google", None, "Alphabet Inc.", ("Google",), True),
@@ -151,7 +154,7 @@ async def test_resolve_uses_the_kind_the_extraction_predicted():
         document, mentions, (apple,), kinds={mentions[0].mention_id: "person"}
     )
     assert [o.entity_id for o in result.outputs] == [None, apple.entity_id]
-    assert result.model_version == "3"
+    assert result.model_version == "4"
 
 
 def test_the_stockviz_seed_file_is_valid_and_each_company_resolves_by_its_names():

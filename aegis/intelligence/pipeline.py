@@ -1,6 +1,7 @@
 """Transactional integration of immutable predictions and permitted materializations."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -17,27 +18,45 @@ from aegis.domain.models import (
     AnalysisResult,
     Entity,
     EntityExtractionResult,
+    EntityLinkResult,
     EntityMention,
     EntityResolutionResult,
     EventExtractionResult,
+    IndiaEventResult,
     NewsDocument,
     NewsEvent,
+    NoveltyResult,
     ProvenanceRecord,
 )
 from aegis.entities.materialize import materialize_mentions
+from aegis.entities.validity import PREFERENCE, document_day, valid_on
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
+from aegis.intelligence.linking import BodyMention, headline_entities
+from aegis.intelligence.novelty import RELEVANT, Story, counts
+from aegis.intelligence.novelty import WINDOW as NOVELTY_WINDOW
 from aegis.intelligence.persistence import append_analysis, from_row
-from aegis.intelligence.resolution import match_keys
+from aegis.intelligence.resolution import Resolver, match_keys
+from aegis.intelligence.runtime import name_spans
+from aegis.intelligence.subjects import (
+    LinkingContext,
+    company_list_loaded,
+    filing_of,
+    filing_subject,
+    filing_venue,
+    is_filing,
+)
 from aegis.media.storage import ObjectStorage
 from aegis.persistence.models import (
     AnalysisRow,
+    AssetMappingRow,
     Base,
     DocumentMediaLinkRow,
     DocumentRow,
     EntityMentionRow,
     EntityNameRow,
     EntityRow,
+    IngestionRow,
     MediaAssetRow,
     NewsEventRow,
     ProvenanceRow,
@@ -56,10 +75,17 @@ from aegis.security.persistence import SignedManifestRow
 # before name keys existed. Beyond it, candidates come only from the key lookup.
 SMALL_UNIVERSE = 1000
 MAX_CANDIDATES = 200
+# Documents novelty compares one document with, those first seen nearest to it first.
+MAX_EARLIER = 5000
 
 
 def stable_id(prefix: str, identity: str) -> str:
     return f"{prefix}_{uuid5(NAMESPACE_URL, identity)}"
+
+
+def signature_id(run_key: str) -> str:
+    """The provenance record of the document a run signed. It exists only once signed."""
+    return stable_id("prov", f"{run_key}:document")
 
 
 def record[T: BaseModel](model: type[T], row: Any) -> T:
@@ -90,6 +116,14 @@ class AnalysisPipeline:
         self, repository: IngestionRepository, provenance: ProvenanceService, key_id: str
     ) -> None:
         self.repository, self.provenance, self.key_id = repository, provenance, key_id
+        self.list_loaded = False
+
+    def unlinkable(self, session: Session) -> bool:
+        """True until the Indian company list is loaded, when no filing is linked."""
+        # Counting takes about 10 ms once it is. A loaded list stays loaded: seeding never
+        # deletes, and closes at most 100 listings (registry.CLOSE_LIMIT).
+        self.list_loaded = self.list_loaded or company_list_loaded(session)
+        return not self.list_loaded
 
     def existing(self, analysis_id: str) -> AnalysisResult | None:
         with self.repository.sessions() as session:
@@ -133,26 +167,48 @@ class AnalysisPipeline:
                     .order_by(EntityMentionRow.mention_id)
                 )
             )
-            # Candidates are curated canonical records, never synthesized from model spans.
-            # They are found by key: every entity whose stored name or alias equals a
-            # mention's match key. That is an index lookup per mention, so the cost does
-            # not grow with the number of entities.
-            keys = {key for mention in mentions for key in match_keys(mention.surface)}
-            ids = (
-                set(
-                    session.scalars(
-                        select(EntityNameRow.entity_id)
-                        .where(EntityNameRow.key.in_(keys))
-                        .order_by(EntityNameRow.entity_id)
-                        .limit(MAX_CANDIDATES)
-                    )
-                )
-                if keys
-                else set()
+            filing = is_filing(session, document_id)
+            if filing and self.unlinkable(session):
+                return mentions, (), {}
+            candidates, names = self.candidates(
+                session, [m.surface for m in mentions], keyed_only=filing
             )
-            # A small curated set is also offered whole, as before, so entities written
-            # without name keys (fixtures, the demo seed) still resolve and near-miss
-            # spellings can be scored. Past this size only keyed entities are reachable.
+            return mentions, candidates, names
+
+    def is_filing(self, document_id: str) -> bool:
+        with self.repository.sessions() as session:
+            return is_filing(session, document_id)
+
+    @staticmethod
+    def candidates(
+        session: Session, surfaces: list[str], *, keyed_only: bool = False
+    ) -> tuple[tuple[Entity, ...], dict[str, tuple[str, ...]]]:
+        """The entities ``surfaces`` could name, and the stored names of each.
+
+        ``keyed_only`` never offers a small set whole: for Indian filings, where scoring
+        near-miss spellings links one company's filing to another.
+        """
+        # Candidates are curated canonical records, never synthesized from model spans.
+        # They are found by key: every entity whose stored name or alias equals a
+        # mention's match key. That is an index lookup per mention, so the cost does
+        # not grow with the number of entities.
+        keys = {key for surface in surfaces for key in match_keys(surface)}
+        ids = (
+            set(
+                session.scalars(
+                    select(EntityNameRow.entity_id)
+                    .where(EntityNameRow.key.in_(keys))
+                    .order_by(EntityNameRow.entity_id)
+                    .limit(MAX_CANDIDATES)
+                )
+            )
+            if keys
+            else set()
+        )
+        # A small curated set is also offered whole, as before, so entities written
+        # without name keys (fixtures, the demo seed) still resolve and near-miss
+        # spellings can be scored. Past this size only keyed entities are reachable.
+        if not keyed_only:
             small = list(
                 session.scalars(
                     select(EntityRow.entity_id)
@@ -162,22 +218,254 @@ class AnalysisPipeline:
             )
             if len(small) <= SMALL_UNIVERSE:
                 ids.update(small)
-            candidates = tuple(
-                record(Entity, row)
-                for row in session.scalars(
-                    select(EntityRow)
-                    .where(EntityRow.entity_id.in_(ids))
-                    .order_by(EntityRow.entity_id)
-                )
+        candidates = tuple(
+            record(Entity, row)
+            for row in session.scalars(
+                select(EntityRow).where(EntityRow.entity_id.in_(ids)).order_by(EntityRow.entity_id)
             )
-            names: dict[str, list[str]] = {}
-            for name in session.scalars(
-                select(EntityNameRow)
-                .where(EntityNameRow.entity_id.in_(ids))
-                .order_by(EntityNameRow.entity_id, EntityNameRow.key)
+        )
+        names: dict[str, list[str]] = {}
+        for name in session.scalars(
+            select(EntityNameRow)
+            .where(EntityNameRow.entity_id.in_(ids))
+            .order_by(EntityNameRow.entity_id, EntityNameRow.key)
+        ):
+            names.setdefault(name.entity_id, []).append(name.key)
+        return candidates, {key: tuple(value) for key, value in names.items()}
+
+    def linking_context(self, document_id: str, run_key: str) -> LinkingContext:
+        """What the linker needs: the filing's company, headline entities, body links, ISINs.
+
+        Body links come from this run's resolution analysis. Mappings and names are read
+        as stored now, when the link analysis is made; its ``available_at`` records that.
+        Of those mappings, only the ones valid on the document's own day are used.
+        A filing gets nothing until the Indian company list is loaded.
+        """
+        resolver = Resolver()
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            day = document_day(document.published_at, document.first_seen_at)
+            filing = is_filing(session, document_id)
+            if filing and self.unlinkable(session):
+                return LinkingContext(document, None, [], [], {}, filing=True)
+            subject = filing_subject(session, filing_of(session, document_id), day)
+            spans = [surface for surface, _, _ in name_spans(document.title)]
+            candidates, names = self.candidates(session, spans, keyed_only=filing)
+            headline, namesakes = headline_entities(
+                document.title, candidates, names, resolver, exact=filing
+            )
+            body: list[BodyMention] = []
+            resolution = session.get(AnalysisRow, stable_id("ana", f"{run_key}:resolution"))
+            if resolution is not None and resolution.document_id == document_id:
+                linked = {
+                    output.mention_id: output.entity_id
+                    for output in from_row(resolution).outputs
+                    if isinstance(output, EntityResolutionResult) and output.entity_id
+                }
+                for mention in session.scalars(
+                    select(EntityMentionRow).where(EntityMentionRow.mention_id.in_(linked))
+                ):
+                    body.append(BodyMention(linked[mention.mention_id], mention.start_offset))
+            ids = {entity_id for entity_id, _ in headline} | {m.entity_id for m in body}
+            if subject is not None:
+                ids.add(subject.entity_id)
+            isins: dict[str, str] = {}
+            for mapping in session.scalars(
+                select(AssetMappingRow)
+                .where(
+                    AssetMappingRow.entity_id.in_(ids),
+                    AssetMappingRow.scheme == "isin",
+                    valid_on(day),
+                )
+                .order_by(AssetMappingRow.entity_id, *PREFERENCE)
             ):
-                names.setdefault(name.entity_id, []).append(name.key)
-            return mentions, candidates, {key: tuple(value) for key, value in names.items()}
+                isins.setdefault(mapping.entity_id, mapping.identifier)
+            return LinkingContext(
+                document, subject, headline, body, isins, filing=filing, namesakes=namesakes
+            )
+
+    def filing(self, document_id: str) -> tuple[NewsDocument, dict[str, Any] | None]:
+        """The document and the filing metadata its collector stored, if it is a filing."""
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            return document, filing_of(session, document_id)
+
+    def tone_context(
+        self, document_id: str, run_key: str, bases: tuple[str, ...]
+    ) -> tuple[NewsDocument, list[tuple[str, str]]]:
+        """The document and this run's linked companies to score for tone (N3g).
+
+        Only links whose ``basis`` is in ``bases``, most relevant first, each with its
+        canonical name as stored now.
+        """
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            row = session.get(AnalysisRow, stable_id("ana", f"{run_key}:linking"))
+            links = sorted(
+                (
+                    output
+                    for output in (
+                        from_row(row).outputs
+                        if row is not None and row.document_id == document_id
+                        else ()
+                    )
+                    if isinstance(output, EntityLinkResult) and output.basis in bases
+                ),
+                key=lambda link: (-link.relevance, str(link.entity_id)),
+            )
+            ids = [str(link.entity_id) for link in links]
+            names = {
+                entity.entity_id: entity.canonical_name
+                for entity in session.scalars(select(EntityRow).where(EntityRow.entity_id.in_(ids)))
+            }
+            return document, [(entity, names[entity]) for entity in ids if entity in names]
+
+    def novelty_context(
+        self, document_id: str, run_key: str
+    ) -> tuple[NewsDocument, Story, list[str], list[Story]]:
+        """This document as a story, its linked entities, and the stories before it.
+
+        This run's links and event types describe the document; earlier documents are
+        described by their latest link, event and novelty analyses. ``novelty.before`` says
+        which are earlier. A document still being analysed is left out: it will find this
+        one already scored, and count it.
+        """
+        with self.repository.sessions() as session:
+            document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
+            own = {
+                kind: session.get(AnalysisRow, stable_id("ana", f"{run_key}:{task}"))
+                for kind, task in (("entity_link", "linking"), ("india_event", "india_events"))
+            }
+            links = [
+                output
+                for row in (own["entity_link"],)
+                if row is not None and row.document_id == document_id
+                for output in from_row(row).outputs
+                if isinstance(output, EntityLinkResult)
+            ]
+            labels = frozenset(
+                output.label
+                for row in (own["india_event"],)
+                if row is not None and row.document_id == document_id
+                for output in from_row(row).outputs
+                if isinstance(output, IndiaEventResult)
+            )
+            distance = func.abs(
+                func.extract("epoch", DocumentRow.first_seen_at - document.first_seen_at)
+            )
+            near = self.stories(
+                session,
+                # Filings of one poll are ordered by the exchange's time, so an earlier one
+                # may have been seen a little later.
+                DocumentRow.first_seen_at.between(
+                    document.first_seen_at - NOVELTY_WINDOW,
+                    document.first_seen_at + NOVELTY_WINDOW,
+                ),
+                (DocumentRow.document_id != document_id, distance, DocumentRow.document_id),
+            )
+            current = replace(
+                near.pop(document_id),
+                relevant=frozenset(link.entity_id for link in links if link.relevance >= RELEVANT),
+                labels=labels,
+            )
+            found = [s for s in near.values() if s.ready_at is not None and counts(s, current)]
+            ids = [story.document_id for story in found]
+            latest = (
+                select(AnalysisRow)
+                .where(
+                    AnalysisRow.document_id.in_(ids),
+                    AnalysisRow.analysis_type.in_(("entity_link", "india_event", "novelty")),
+                )
+                .order_by(
+                    AnalysisRow.document_id,
+                    AnalysisRow.analysis_type,
+                    AnalysisRow.created_at.desc(),
+                    AnalysisRow.analysis_id.desc(),
+                )
+                .distinct(AnalysisRow.document_id, AnalysisRow.analysis_type)
+            )
+            relevant: dict[str, set[str]] = {}
+            tags: dict[str, set[str]] = {}
+            clusters: dict[str, str] = {}
+            for row in session.scalars(latest) if ids else ():
+                for output in from_row(row).outputs:
+                    if isinstance(output, EntityLinkResult) and output.relevance >= RELEVANT:
+                        relevant.setdefault(row.document_id, set()).add(output.entity_id)
+                    elif isinstance(output, IndiaEventResult):
+                        tags.setdefault(row.document_id, set()).add(output.label)
+                    elif isinstance(output, NoveltyResult) and output.entity_id is None:
+                        clusters[row.document_id] = output.cluster_id
+            earlier = [
+                replace(
+                    story,
+                    cluster_id=clusters.get(story.document_id),
+                    relevant=frozenset(relevant.get(story.document_id, ())),
+                    labels=frozenset(tags.get(story.document_id, ())),
+                )
+                for story in found
+            ]
+            return document, current, [link.entity_id for link in links], earlier
+
+    @staticmethod
+    def stories(session: Session, where: Any, nearest: tuple[Any, ...]) -> dict[str, Story]:
+        """Documents as stories, by id, with the times that say which is earlier."""
+        rows = session.execute(
+            select(
+                DocumentRow.document_id,
+                DocumentRow.title,
+                DocumentRow.published_at,
+                DocumentRow.first_seen_at,
+                DocumentRow.created_at,
+                DocumentRow.available_at,
+                IngestionRow.idempotency_key,
+            )
+            .join(IngestionRow, IngestionRow.ingestion_id == DocumentRow.ingestion_id)
+            .where(where)
+            .order_by(*nearest)
+            .limit(MAX_EARLIER + 1)
+        ).all()
+        times = {
+            (row.document_id, row.analysis_type): row
+            for row in session.execute(
+                select(
+                    AnalysisRow.document_id,
+                    AnalysisRow.analysis_type,
+                    # A score reads the other stories just before its created_at.
+                    func.min(AnalysisRow.created_at).label("started"),
+                    func.min(AnalysisRow.available_at).label("done"),
+                )
+                .where(
+                    AnalysisRow.document_id.in_([row.document_id for row in rows]),
+                    AnalysisRow.analysis_type.in_(("india_event", "novelty")),
+                )
+                .group_by(AnalysisRow.document_id, AnalysisRow.analysis_type)
+            )
+        }
+        found: dict[str, Story] = {}
+        for row in rows:
+            typed = times.get((row.document_id, "india_event"))
+            novelty = times.get((row.document_id, "novelty"))
+            ready = typed.done if typed else None
+            scored = novelty.started if novelty else None
+            signed = row.available_at
+            if signed is not None:
+                # Signed before event types or novelty existed (12 Dec 2026): Aegis had it
+                # from the start, and its signing is when readers had it.
+                ready = ready if ready and ready <= signed else row.created_at
+                scored = min(scored or signed, signed)
+            venue = filing_venue(row.idempotency_key)
+            found[row.document_id] = Story(
+                row.document_id,
+                row.first_seen_at,
+                row.title,
+                venue=venue,
+                # The collector leaves published_at empty when the feed's times are not
+                # trusted (``trust_times`` in data/feeds/india.json).
+                filed_at=row.published_at if venue else None,
+                ready_at=ready,
+                scored_at=scored,
+            )
+        return found
 
     def persist(self, document: NewsDocument, analysis: AnalysisResult, correlation_id: str) -> str:
         with self.repository.sessions.begin() as session:
@@ -266,7 +554,7 @@ class AnalysisPipeline:
             raise ValueError("raw content integrity failure")
         with self.repository.sessions.begin() as session:
             IngestionRepository.lock(session, f"provenance:{run_key}")
-            provenance_id = stable_id("prov", f"{run_key}:document")
+            provenance_id = signature_id(run_key)
             existing = session.get(ProvenanceRow, provenance_id)
             if existing:
                 return provenance_id

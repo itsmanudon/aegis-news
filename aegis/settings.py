@@ -28,6 +28,17 @@ class Settings(BaseSettings):
     # Fail a document's workflow when a model is missing or returns an invalid prediction,
     # instead of signing it without that analysis. The daily job always turns it on.
     ai_strict: bool = False
+    # Downloaded sentiment models (light and full profiles). Off pending N3: their model,
+    # ProsusAI/finbert, is non-commercial and Aegis's use is commercial (board N3a, 12 Dec
+    # 2026). The stage is kept, returns "disabled", and signs no sentiment analysis. The
+    # offline lexicon is unaffected. docs/sentiment-licences.md.
+    ai_sentiment_enabled: bool = False
+    # Entity-level tone (N3g): a run trained by aegis.intelligence.tone.train, on disk only,
+    # pinned by the SHA-256 of model/model.safetensors. Used only when sentiment is on.
+    # docs/tone-training.md.
+    ai_tone_model_dir: Path | None = None
+    ai_tone_sha256: str = ""
+    ai_tone_device: str = "cpu"
     newsdata_api_key: SecretStr = SecretStr("")
     gnews_api_key: SecretStr = SecretStr("")
     newsapi_api_key: SecretStr = SecretStr("")
@@ -72,12 +83,33 @@ class Settings(BaseSettings):
     job_query: str = "stocks OR markets OR earnings"
     job_limit: int = 10  # articles per provider per run, at most 30
     job_country: Literal["in", "us"] | None = None
-    job_timeout_seconds: int = 1200
+    # The whole job, from its start. It must end before StockViz reads the feed: the job
+    # starts at 21:30 UTC, so the default ends it by 21:55 and the most allowed by 22:10.
+    job_timeout_seconds: int = 1500
     # Company searches (16 Nov 2026, owner-approved NewsData allowance): after the
     # general query, up to this many provider requests search the seeded companies by
     # name (jobs/company_queries.py), job_limit articles each. 0 turns them off.
     job_company_file: Path | None = None
     job_company_requests: int = 0
+    # Indian sources (board task N1): exchange filings and publisher RSS headlines, read
+    # from the feeds in job_india_feed_file. Off by default; when on, the daily job polls
+    # each enabled feed once. Exchange filing feeds are kept whole; job_india_limit caps
+    # the publisher headline feeds only. Those are all off in the feed file until the owner
+    # confirms each publisher's terms (board O7): job_india_publisher_feeds names, by feed
+    # id, the ones to poll anyway, and is the only way to turn one on from a setting.
+    job_india_enabled: bool = False
+    job_india_providers: list[Literal["nse_filings", "bse_filings", "rss"]] = [
+        "nse_filings",
+        "bse_filings",
+    ]
+    job_india_publisher_feeds: list[str] = []
+    job_india_feed_file: Path = Path("data/feeds/india.json")
+    job_india_limit: int = 50
+    # Every filing is stored, but at most this many are analysed and signed per run: that
+    # is the slow stage (docs/daily-job.md, "Filing volume"). The rest wait for a later run.
+    job_india_analysis_limit: int = 1500
+    # Exit 1 when an exchange feed was not read whole. Off: the report only warns.
+    job_coverage_strict: bool = False
     # The Temporal CLI the job starts as a throwaway development server.
     temporal_cli_path: str = "temporal"
 
@@ -94,7 +126,10 @@ class Settings(BaseSettings):
             or not 1 <= self.job_limit <= 30
             or not 0 <= self.job_company_requests <= 50
             or (self.job_company_requests > 0 and self.job_company_file is None)
-            or self.job_timeout_seconds < 60
+            or not 60 <= self.job_timeout_seconds <= 2400
+            or not 1 <= self.job_india_limit <= 1000
+            or not 1 <= self.job_india_analysis_limit <= 20000
+            or (self.job_india_enabled and not self.job_india_providers)
         ):
             raise ValueError("Invalid security policy")
         if self.security_enabled and (not self.oidc_issuer or not self.oidc_audience):

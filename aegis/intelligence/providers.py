@@ -24,7 +24,7 @@ from aegis.domain.models import (
 from aegis.entities.spans import span_matches
 from aegis.intelligence.common import envelope, validate_document
 from aegis.intelligence.config import ModelSpec
-from aegis.intelligence.errors import IntelligenceError, InvalidPrediction
+from aegis.intelligence.errors import IntelligenceError, InvalidPrediction, StageDisabled
 from aegis.intelligence.runtime import Prediction, Runtime
 from aegis.intelligence.taxonomy import EVENTS, TOPICS
 
@@ -164,6 +164,27 @@ class Sentiment(TaskProvider):
 
             raise NoPredictions("no sentence evidence for requested entity")
         return await self._analyze(document, " ".join(sentences), entity.entity_id)
+
+
+class DisabledSentiment:
+    """Sentiment switched off (N3e, 12 Dec 2026).
+
+    The light and full profiles' model, ProsusAI/finbert, is licensed CC BY-NC-SA 4.0,
+    and Aegis's use is commercial (board N3a), so the stage stays off until the N3 model,
+    trained from a permissively licensed base, replaces it. ``spec`` is kept so the
+    profile still records what would run. See docs/sentiment-licences.md.
+    """
+
+    def __init__(self, spec: ModelSpec) -> None:
+        self.spec = spec
+
+    async def analyze(self, document: NewsDocument) -> AnalysisResult:
+        raise StageDisabled("sentiment is off pending N3 (docs/sentiment-licences.md)")
+
+    async def analyze_entity(
+        self, document: NewsDocument, entity: Entity, mentions: tuple[EntityMention, ...]
+    ) -> AnalysisResult:
+        raise StageDisabled("sentiment is off pending N3 (docs/sentiment-licences.md)")
 
 
 class Embeddings(TaskProvider):

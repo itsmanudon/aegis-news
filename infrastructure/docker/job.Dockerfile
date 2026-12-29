@@ -16,6 +16,8 @@ COPY alembic.ini ./
 COPY scripts ./scripts
 # The StockViz seed: the daily job's company searches and `aegis.entities.seed`.
 COPY data/instruments ./data/instruments
+# Indian feeds (N1): the only URLs the feed collectors may read.
+COPY data/feeds ./data/feeds
 RUN uv sync --frozen --no-dev --no-editable && useradd --uid 10001 --create-home aegis
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER aegis

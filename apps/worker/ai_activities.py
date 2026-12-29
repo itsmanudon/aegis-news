@@ -9,7 +9,12 @@ from temporalio.exceptions import ApplicationError
 
 from aegis.domain.models import AnalysisResult, Entity, EntityMention, NewsDocument, NewsEvent
 from aegis.intelligence.engine import IntelligenceEngine
-from aegis.intelligence.errors import InvalidPrediction, NoPredictions, UnsupportedLanguage
+from aegis.intelligence.errors import (
+    InvalidPrediction,
+    NoPredictions,
+    StageDisabled,
+    UnsupportedLanguage,
+)
 from aegis.intelligence.extensions import EventClassifier
 
 
@@ -39,7 +44,7 @@ class AIActivities:
     async def _run(self, task: Awaitable[AnalysisResult]) -> AnalysisResult:
         try:
             return await task
-        except (NoPredictions, UnsupportedLanguage, InvalidPrediction) as exc:
+        except (NoPredictions, UnsupportedLanguage, InvalidPrediction, StageDisabled) as exc:
             raise ApplicationError(
                 "AI task has a permanent outcome", type=type(exc).__name__, non_retryable=True
             ) from exc

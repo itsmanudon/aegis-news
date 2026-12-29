@@ -23,10 +23,12 @@ import { bucket, defineRailway, github, preserve, project, service } from "railw
  * partial. Aegis reaches it through `AEGIS_DATABASE_URL`.
  *
  * Every secret is `preserve()`: the values live on Railway (and in Doppler)
- * and never in source. The two non-secret company-search settings on
- * `aegis-daily` are written here. Set or rotate them with `railway variable set`; a
- * re-apply keeps them. A variable that exists on Railway but is missing here
- * is planned for deletion, so add new ones here as `preserve()` first.
+ * and never in source. Set or rotate them with `railway variable set`; a
+ * re-apply keeps them. The non-secret job settings on `aegis-daily` that have a
+ * value here are changed here. A variable that exists on Railway but is missing
+ * here is planned for deletion, so add new ones here first, as `preserve()` if
+ * the value stays on Railway. `tests/unit/test_railway_file.py` fails when the
+ * job has a setting this file does not declare.
  *
  *   railway config plan     # read only
  *   railway config apply    # production change: owner approval first
@@ -101,9 +103,23 @@ export default defineRailway(() => {
       // requests cover all 161 StockViz companies, under the 200/day budget.
       AEGIS_JOB_COMPANY_FILE: "data/instruments/stockviz.json",
       AEGIS_JOB_COMPANY_REQUESTS: "24",
+      AEGIS_JOB_COUNTRY: preserve(),
       AEGIS_JOB_LIMIT: preserve(),
       AEGIS_JOB_PROVIDERS: preserve(),
       AEGIS_JOB_QUERY: preserve(),
+      AEGIS_JOB_TIMEOUT_SECONDS: "1500",
+      // Indian exchange filings: off. To switch them on, load the company list
+      // first (docs/daily-job.md), then change "false" here and apply. These are
+      // written out, not preserved, so this file says what production does: a value
+      // set on Railway by hand goes back to it on the next apply. NSE and BSE only;
+      // publisher feeds wait for the owner to confirm their terms.
+      AEGIS_JOB_INDIA_ENABLED: "false",
+      AEGIS_JOB_INDIA_PROVIDERS: '["nse_filings","bse_filings"]',
+      AEGIS_JOB_INDIA_PUBLISHER_FEEDS: "[]",
+      AEGIS_JOB_INDIA_FEED_FILE: "data/feeds/india.json",
+      AEGIS_JOB_INDIA_LIMIT: "50",
+      AEGIS_JOB_INDIA_ANALYSIS_LIMIT: "1500",
+      AEGIS_JOB_COVERAGE_STRICT: "false",
       AEGIS_NEWSDATA_API_KEY: preserve(),
       AEGIS_PROVENANCE_SIGNING_KEY: preserve(),
       AEGIS_TEMPORAL_CLI_PATH: preserve(),

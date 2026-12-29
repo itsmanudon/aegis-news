@@ -1,7 +1,8 @@
 """Manual provider runs stage metadata and use the authenticated ingestion HTTP API."""
 
 import asyncio
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -12,6 +13,9 @@ from prometheus_client import CollectorRegistry, Counter
 
 from aegis.providers.adapters import ADAPTERS, MAX_PAGES
 from aegis.providers.models import (
+    FILING_PROVIDERS,
+    KEYLESS,
+    FeedOutcome,
     FetchBatch,
     FetchOptions,
     ProviderName,
@@ -19,7 +23,7 @@ from aegis.providers.models import (
     ProviderRun,
     ProviderStatus,
 )
-from aegis.providers.persistence import ProviderStore
+from aegis.providers.persistence import ProviderArticleRow, ProviderStore
 from aegis.providers.transport import ProviderError, ProviderHttp, make_http_client
 from aegis.settings import Settings
 
@@ -96,17 +100,27 @@ class ProviderRunner:
         metrics: ProviderMetrics | None = None,
         *,
         resubmit_unfinished: bool = False,
+        filing_budget: int | None = None,
+        deadline: float | None = None,
     ) -> None:
         self.settings, self.store, self.metrics = settings, store, metrics
         # The daily job's Temporal server forgets every workflow when it stops, so an
         # article submitted by an interrupted run is submitted again until it has a document.
         self.resubmit_unfinished = resubmit_unfinished
+        # How many more filings this runner may submit for analysis; None is no limit.
+        # A filing past it is stored and left for a later run.
+        self.filing_budget = filing_budget
+        # When, on time.monotonic, to stop submitting filings, which are still stored, and
+        # to stop picking up what earlier runs left.
+        self.deadline = deadline
+        # Submitted by this runner. An item a feed lists twice is not submitted twice.
+        self.sent: set[str] = set()
         self.lock = asyncio.Lock()
 
     def key(self, provider: str) -> str:
         return (
             ""
-            if provider == "gdelt"
+            if provider in KEYLESS
             else getattr(self.settings, provider + "_api_key").get_secret_value()
         )
 
@@ -130,6 +144,54 @@ class ProviderRunner:
         if self.metrics:
             self.metrics.add(event, provider, amount)
 
+    def may_submit(self, provider: str) -> bool:
+        """Take one place in the filing budget. Only exchange filings have one."""
+        if self.filing_budget is None or provider not in FILING_PROVIDERS:
+            return True
+        if self.filing_budget == 0 or self.out_of_time():
+            return False
+        self.filing_budget -= 1
+        return True
+
+    def out_of_time(self) -> bool:
+        return self.deadline is not None and time.monotonic() >= self.deadline
+
+    async def submit(self, row: ProviderArticleRow, gateway: Gateway) -> str:
+        result = await gateway.request("POST", "/api/v1/ingestions", row.request)
+        workflow_id: str = result["workflow_id"]
+        await asyncio.to_thread(self.store.submitted, row.article_id, workflow_id)
+        self.sent.add(workflow_id)
+        return workflow_id
+
+    async def resume_filings(
+        self, gateway: Gateway, submitted: set[str]
+    ) -> tuple[tuple[str, ...], str | None]:
+        """Submit filings earlier runs stored but did not finish, oldest first, with what is
+        left of the budget. ``submitted`` holds this run's workflow ids, to leave alone.
+        Returns the workflow ids, and the type of the error that stopped it early, if any."""
+        return await self.resume(
+            gateway, self.store.unfinished_filings, submitted, self.filing_budget
+        )
+
+    async def resume_news(
+        self, gateway: Gateway, submitted: set[str]
+    ) -> tuple[tuple[str, ...], str | None]:
+        """The same for articles other than filings, which have no budget."""
+        return await self.resume(gateway, self.store.unfinished_news, submitted)
+
+    async def resume(
+        self, gateway: Gateway, unfinished: Callable[..., list[ProviderArticleRow]], *args: Any
+    ) -> tuple[tuple[str, ...], str | None]:
+        resumed: list[str] = []
+        try:
+            for row in await asyncio.to_thread(unfinished, datetime.now(UTC), *args):
+                if self.out_of_time():
+                    break
+                resumed.append(await self.submit(row, gateway))
+        except Exception as exc:
+            return tuple(resumed), type(exc).__name__
+        return tuple(resumed), None
+
     async def execute(
         self,
         names: list[ProviderName],
@@ -147,7 +209,7 @@ class ProviderRunner:
             async with make_http_client() as client:
                 http = ProviderHttp(client)
                 for name in names:
-                    if name != "gdelt" and not self.key(name):
+                    if name not in KEYLESS and not self.key(name):
                         outcomes.append(ProviderOutcome(provider=name, status="disabled"))
                         continue
                     if await asyncio.to_thread(self.over_budget, name):
@@ -161,15 +223,18 @@ class ProviderRunner:
                     fetched = submitted = duplicates = skipped = images = videos = requests = 0
                     request_start = http.requests
                     workflows: list[str] = []
+                    deferred: set[str] = set()
+                    feeds: tuple[FeedOutcome, ...] = ()
                     try:
                         adapter = (
                             adapters[name] if adapters else ADAPTERS[name](http, self.key(name))
                         )
                         batch = await adapter.fetch(options.query, options.limit, options.country)
-                        fetched, skipped, requests = (
+                        fetched, skipped, requests, feeds = (
                             len(batch.records) + len(batch.videos),
                             batch.skipped,
                             batch.requests,
+                            batch.feeds,
                         )
                         self.metric("items_received", name, fetched)
                         if batch.videos:
@@ -213,16 +278,16 @@ class ProviderRunner:
                                 retry = (
                                     row.workflow_id is None
                                     or options.retry_failed
-                                    or (self.resubmit_unfinished and row.document_id is None)
+                                    or (
+                                        self.resubmit_unfinished
+                                        and row.document_id is None
+                                        and row.workflow_id not in self.sent
+                                    )
                                 )
-                                if retry:
-                                    result = await gateway.request(
-                                        "POST", "/api/v1/ingestions", row.request
-                                    )
-                                    await asyncio.to_thread(
-                                        self.store.submitted, row.article_id, result["workflow_id"]
-                                    )
-                                    workflows.append(result["workflow_id"])
+                                if retry and not self.may_submit(name):
+                                    deferred.add(row.article_id)
+                                elif retry:
+                                    workflows.append(await self.submit(row, gateway))
                                     submitted += 1
                                     self.metric("items_ingested", name)
                                 else:
@@ -233,13 +298,18 @@ class ProviderRunner:
                                 )
                             except ValueError:
                                 skipped += 1
+                        # A feed collector refused part-way keeps what it read, and the
+                        # refusal still stops the provider for the day.
                         outcome = ProviderOutcome(
                             provider=name,
-                            status="submitted",
+                            status="failed" if batch.error else "submitted",
+                            error=batch.error,
+                            feeds=feeds,
                             fetched=fetched,
                             submitted=submitted,
                             duplicates=duplicates,
                             skipped=skipped,
+                            deferred=len(deferred),
                             images=images,
                             videos=videos,
                             requests=requests,
@@ -262,10 +332,12 @@ class ProviderRunner:
                             submitted=submitted,
                             duplicates=duplicates,
                             skipped=skipped,
+                            deferred=len(deferred),
                             images=images,
                             videos=videos,
                             requests=requests,
                             workflow_ids=tuple(workflows),
+                            feeds=feeds,
                         )
                     await asyncio.to_thread(
                         self.store.record_usage,
