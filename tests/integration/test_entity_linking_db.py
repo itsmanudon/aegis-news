@@ -24,7 +24,11 @@ from aegis.persistence.models import (
 from aegis.providers.persistence import ProviderArticleRow, ProviderEvidenceRow
 from tests.ingestion.test_pipeline import repository  # noqa: F401
 
-pytestmark = [pytest.mark.integration, pytest.mark.database]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.database,
+    pytest.mark.usefixtures("small_company_list"),
+]
 NOW = datetime(2026, 12, 11, 9, 50, tzinfo=UTC)
 RUN = "run-1"
 
@@ -42,6 +46,19 @@ COMPANIES = {
     5: ("ICRA Limited", (), "ICRA", "532835", "INE725G01011"),
     6: ("Bharat Petroleum Corporation Limited", (), "BPCL", "500547", "INE029A01011"),
 }
+
+
+def source(session) -> None:
+    session.add(
+        SourceRow(
+            source_id=uid("src", 1),
+            name="BSE",
+            kind="feed",
+            url="https://www.bseindia.com/",
+            created_at=NOW,
+        )
+    )
+    session.flush()
 
 
 def seed(session) -> None:
@@ -72,16 +89,7 @@ def seed(session) -> None:
                         created_at=NOW,
                     )
                 )
-    session.add(
-        SourceRow(
-            source_id=uid("src", 1),
-            name="BSE",
-            kind="feed",
-            url="https://www.bseindia.com/",
-            created_at=NOW,
-        )
-    )
-    session.flush()
+    source(session)
 
 
 def document(

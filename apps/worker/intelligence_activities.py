@@ -79,7 +79,13 @@ class IntelligenceActivities:
                                 stable_id("ana", f"{run_key}:entities"),
                             )
                             result = await self.engine.resolver.resolve(
-                                document, mentions, candidates, names, kinds
+                                document,
+                                mentions,
+                                candidates,
+                                names,
+                                kinds,
+                                # No near-miss spellings in a filing.
+                                exact=await asyncio.to_thread(self.pipeline.is_filing, document_id),
                             )
                         else:
                             result = await self.engine.events.extract(document, ())

@@ -117,7 +117,11 @@ class Resolver:
         candidates: tuple[Entity, ...],
         aliases: Mapping[str, tuple[str, ...]] | None = None,
         kind: str | None = None,
+        *,
+        exact: bool = False,
     ) -> tuple[tuple[str, float], ...]:
+        """Every candidate with its score, best first. ``exact`` scores only key matches:
+        a near-miss spelling is 0 instead of its similarity."""
         if len({c.entity_id for c in candidates}) != len(candidates):
             raise ValueError("duplicate candidate IDs")
         aliases = dict(self.aliases) if aliases is None else aliases
@@ -148,6 +152,8 @@ class Resolver:
                     or (acronym(surface) and keys & alias_keys(candidate, names))
                     else 0.0
                 )
+            elif exact:
+                score = 0.0
             else:
                 score = max(
                     SequenceMatcher(None, normalized, normalized_name(n)).ratio() for n in names
@@ -175,8 +181,10 @@ class Resolver:
         candidates: tuple[Entity, ...],
         aliases: Mapping[str, tuple[str, ...]] | None = None,
         kinds: Mapping[str, str | None] | None = None,
+        *,
+        exact: bool = False,
     ) -> AnalysisResult:
-        """Resolve mentions against ``candidates``.
+        """Resolve mentions against ``candidates``, by key match alone when ``exact``.
 
         ``kinds`` maps a mention id to the kind its extraction predicted, when known.
 
@@ -197,7 +205,13 @@ class Resolver:
             ):
                 raise ValueError("mention evidence does not match document")
             entity_id, score = self.choose(
-                self.rank(mention.surface, candidates, known, (kinds or {}).get(mention.mention_id))
+                self.rank(
+                    mention.surface,
+                    candidates,
+                    known,
+                    (kinds or {}).get(mention.mention_id),
+                    exact=exact,
+                )
             )
             outputs.append(
                 EntityResolutionResult(
@@ -217,5 +231,7 @@ class Resolver:
                 "ambiguity_margin": self.ambiguity_margin,
                 "candidates": [c.model_dump(mode="json") for c in candidates],
                 "mention_analyses": [m.analysis_id for m in mentions],
+                # Only when set, so a news story's configuration hash is as it was.
+                **({"exact": True} if exact else {}),
             },
         )

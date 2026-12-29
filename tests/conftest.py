@@ -21,6 +21,12 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
+def small_company_list(monkeypatch):
+    """Take a handful of seeded companies for the whole Indian list, so filings are linked."""
+    monkeypatch.setattr("aegis.intelligence.subjects.COMPANY_LIST", 1)
+
+
+@pytest.fixture
 def now():
     return datetime.now(UTC)
 

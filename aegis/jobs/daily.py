@@ -29,6 +29,7 @@ from uuid import uuid4
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, computed_field
+from sqlalchemy.orm import Session, sessionmaker
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
@@ -39,6 +40,7 @@ from aegis.ingestion.inputs import IngestionRequest, decode_content, decode_medi
 from aegis.ingestion.repository import IngestionRepository
 from aegis.ingestion.runtime import make_service
 from aegis.ingestion.submissions import TemporalSubmissions
+from aegis.intelligence import subjects
 from aegis.jobs.company_queries import company_queries, load_seeds, todays_queries
 from aegis.normalization.article import parse_article
 from aegis.observability.logging import configure_logging
@@ -75,6 +77,9 @@ class JobReport(BaseModel):
     # Indian feeds (N1): None when job_india_enabled is off.
     india_run: ProviderRun | None = None
     india_error: str | None = None
+    # Stored companies listed on NSE or BSE, when the Indian feeds are on. Under
+    # subjects.COMPANY_LIST the company list is not loaded and no filing is linked.
+    indian_companies: int | None = None
     # Filings stored by earlier runs that this one submitted, and those still waiting.
     filings_resumed: int = 0
     filings_waiting: int = 0
@@ -105,12 +110,21 @@ class JobReport(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def warnings(self) -> tuple[str, ...]:
+        no_list = (
+            (
+                f"Indian company list not loaded ({self.indian_companies} listed companies"
+                f" stored, at least {subjects.COMPANY_LIST} expected): filings are stored and"
+                " signed without a company",
+            )
+            if self.indian_companies is not None and self.indian_companies < subjects.COMPANY_LIST
+            else ()
+        )
         waiting = (
             (f"{self.filings_waiting} stored filings wait for analysis",)
             if self.filings_waiting
             else ()
         )
-        return self.feed_shortfalls() + waiting
+        return no_list + self.feed_shortfalls() + waiting
 
     @property
     def ok(self) -> bool:
@@ -238,6 +252,11 @@ def planned_company_queries(settings: Settings, day: date) -> tuple[list[str], s
     return todays_queries(company_queries(seeds), settings.job_company_requests, day), None
 
 
+def stored_companies(sessions: sessionmaker[Session]) -> int:
+    with sessions() as session:
+        return subjects.indian_companies(session)
+
+
 async def india_feeds(
     settings: Settings,
     runner: ProviderRunner,
@@ -286,7 +305,8 @@ async def run(
         service = make_service(settings)
         engine = make_engine(settings)
         try:
-            store = ProviderStore(session_factory(engine))
+            sessions = session_factory(engine)
+            store = ProviderStore(sessions)
             submissions = TemporalSubmissions(settings)
             submissions.client = environment.client
             async with build_worker(environment.client, settings, service):
@@ -340,7 +360,9 @@ async def run(
                 }
                 resumed: tuple[str, ...] = ()
                 waiting = 0
+                companies: int | None = None
                 if settings.job_india_enabled:
+                    companies = await asyncio.to_thread(stored_companies, sessions)
                     resumed, resume_error = await filings.resume_filings(gateway, workflow_ids)
                     india_error = india_error or resume_error
                     waiting = await asyncio.to_thread(store.waiting_filings)
@@ -363,6 +385,7 @@ async def run(
         company_error=company_error,
         india_run=india,
         india_error=india_error,
+        indian_companies=companies,
         filings_resumed=len(resumed),
         filings_waiting=waiting,
         coverage_strict=settings.job_coverage_strict,

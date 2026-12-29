@@ -67,7 +67,7 @@ AWKWARD = [
     ("IFL Finance Limited: Change of registrar from CAMS to KFintech", {"KFin", "Computer Age"}),
     ("Arka Fincap Limited: Deloitte Haskins and Sells resign as auditors", set()),
     # Banks as lenders and trustees.
-    ("Gammon Roads Limited: Loan default to State Bank of India", {"State Bank of India"}),
+    ("Gammon Infra Limited: Loan default to State Bank of India", {"State Bank of India"}),
     ("Navi Finserv Limited: Consortium of HDFC Bank, Axis Bank and SBI", {"HDFC", "Axis", "State"}),
     ("DMI Finance Limited: IDBI Trusteeship Services calls an event of default", {"IDBI Bank"}),
     # Exchanges.
@@ -76,14 +76,15 @@ AWKWARD = [
 ]
 
 
-def named(title: str) -> list[tuple[str, int]]:
-    return headline_entities(title, ENTITIES, NAMES, Resolver())
+def named(title: str, *, filing: bool) -> list[tuple[str, int]]:
+    # A filing is read without the loose matcher, which takes "Infra" for ICRA.
+    return headline_entities(title, ENTITIES, NAMES, Resolver(), exact=filing)
 
 
 def relevances(title: str, subject: Subject | None, *, filing: bool, body=()) -> dict[str, int]:
     try:
         result = EntityLinker().link(
-            doc(title), subject, named(title), list(body), {}, filing=filing
+            doc(title), subject, named(title, filing=filing), list(body), {}, filing=filing
         )
     except NoPredictions:
         return {}

@@ -35,7 +35,11 @@ from tests.ingestion.test_pipeline import MemoryStorage, repository  # noqa: F40
 from tests.integration.test_daily_job import CLI, job_settings  # noqa: F401
 from tests.unit.test_india_feeds import Server
 
-pytestmark = [pytest.mark.integration, pytest.mark.database]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.database,
+    pytest.mark.usefixtures("small_company_list"),
+]
 
 # The fixtures' companies as the exchanges name them, with the BSE codes the fixtures give.
 # Tata Capital Housing Finance has debt listed only, so the real list leaves it out too.

@@ -47,6 +47,24 @@ found by, in order:
 Otherwise the filing stays unlinked rather than guessed. Codes and symbols are read as they
 stood on the filing's day.
 
+### Filings need the company list, and exact names
+
+Two rules for exchange filings, 29 Dec 2026. News is unchanged.
+
+- **No near-miss spellings.** While Aegis stores 1,000 entities or fewer, the resolver also
+  scores every one of them by similarity ([instruments.md](instruments.md), "Small curated
+  sets"), which made Rain Industries into Reliance Industries at 100. In a filing a name
+  matches only when it equals a stored name or alias, in the headline and in the text.
+- **No links at all until the Indian company list is loaded.** That is when at least 1,000
+  stored companies have an open NSE or BSE listing (`COMPANY_LIST` in
+  `aegis/intelligence/subjects.py`; the full list has about 6,000). Before that a name can
+  look unique only because its owner is not stored: with Pfizer Inc. alone, a filing by
+  Pfizer Limited would be Pfizer Inc.'s.
+
+Filings read without the list are stored, analysed and signed without a company, and the
+daily job's report says so. [daily-job.md](daily-job.md), "Filings read before the company
+list", gives the command that links them afterwards.
+
 ### Finding a filing's metadata
 
 The item's row (`provider_articles`) gets its `document_id` only after the document's

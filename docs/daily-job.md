@@ -91,6 +91,32 @@ so they never fail the run.
 With `AEGIS_JOB_COVERAGE_STRICT=true` the job exits 1 when an exchange feed was not read
 whole. It is off by default.
 
+### Filings read before the company list
+
+Load the Indian company list ([instruments.md](instruments.md)) before turning the Indian
+feeds on. Until at least 1,000 listed companies are stored, filings are kept, analysed and
+signed **without a company**, and the report's first warning says so:
+
+    Indian company list not loaded (54 listed companies stored, at least 1000 expected):
+    filings are stored and signed without a company
+
+`indian_companies` in the report is the number stored. The run still exits 0. Once the list
+is loaded, link those filings by analysing them again, oldest first because novelty reads
+the earlier ones:
+
+    psql "$DATABASE_URL" -Atc "
+      SELECT d.document_id FROM documents d JOIN ingestions i USING (ingestion_id)
+      WHERE (i.idempotency_key LIKE 'live:nse_filings:%'
+          OR i.idempotency_key LIKE 'live:bse_filings:%')
+        AND NOT EXISTS (SELECT 1 FROM analyses a WHERE a.document_id = d.document_id
+                        AND a.analysis_type = 'entity_link')
+      ORDER BY d.first_seen_at, d.document_id" | xargs python -m aegis.jobs.reanalyse
+
+`$DATABASE_URL` is the plain `postgresql://` form of `AEGIS_DATABASE_URL`. The list also holds
+filings that no list will link, such as those of companies with debt listed only. Each
+document gets a new signed run and is delivered again, now with its company, so StockViz may
+alert on filings that are days old.
+
 ### Filing volume
 
 The poll of 11 Dec 2026 held about 3,000 BSE and 400 NSE filings once the NAV notices were

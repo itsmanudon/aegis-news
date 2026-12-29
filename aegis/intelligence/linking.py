@@ -69,8 +69,11 @@ def headline_entities(
     candidates: tuple[Entity, ...],
     names: Mapping[str, tuple[str, ...]],
     resolver: Resolver,
+    *,
+    exact: bool = False,
 ) -> list[tuple[str, int]]:
     """Entities named in ``title``, each with the offset of its first mention, in order.
+    ``exact`` leaves out names that only look alike (``Resolver.rank``).
 
     The longest span that resolves wins; a shorter span inside it is not counted again,
     so "Bharat Heavy Electricals" is not also counted as "Bharat".
@@ -83,7 +86,7 @@ def headline_entities(
     for surface, start, end in spans:
         if any(start < b and a < end for a, b in taken):
             continue
-        entity_id, _ = resolver.choose(resolver.rank(surface, candidates, names))
+        entity_id, _ = resolver.choose(resolver.rank(surface, candidates, names, exact=exact))
         if entity_id is None:
             continue
         taken.append((start, end))

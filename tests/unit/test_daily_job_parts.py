@@ -88,6 +88,19 @@ def test_filings_waiting_for_analysis_are_a_warning():
     assert result.warnings == ("12 stored filings wait for analysis",) and result.ok
 
 
+def test_a_missing_company_list_is_the_first_warning_and_never_fails_the_run():
+    result = india(indian_companies=54, filings_waiting=12, coverage_strict=True)
+    assert result.warnings == (
+        "Indian company list not loaded (54 listed companies stored, at least 1000 expected):"
+        " filings are stored and signed without a company",
+        "12 stored filings wait for analysis",
+    )
+    assert result.ok
+    assert india(indian_companies=1000).warnings == ()
+    # Not counted when the Indian feeds are off.
+    assert report().indian_companies is None and report().warnings == ()
+
+
 def test_the_printed_report_leads_with_warnings_and_shows_coverage(monkeypatch, capsys):
     result = india(polled("bse_filings", items=10, kept=5, dropped=5))
 

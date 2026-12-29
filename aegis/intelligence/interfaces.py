@@ -34,6 +34,8 @@ class EntityResolver(Protocol):
         candidates: tuple[Entity, ...],
         aliases: Mapping[str, tuple[str, ...]] | None = None,
         kinds: Mapping[str, str | None] | None = None,
+        *,
+        exact: bool = False,
     ) -> AnalysisResult: ...
 
 

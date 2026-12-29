@@ -266,8 +266,12 @@ async def test_india_feeds_run_behind_the_switch_and_rerun_without_duplicates(jo
     assert count(engine, DocumentRow.__table__) == 16
 
 
-async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_runs(job_settings):
+async def test_filings_past_the_analysis_limit_are_stored_and_finished_by_later_runs(
+    job_settings, monkeypatch
+):
     """Every filing is stored in the first run; two are analysed in each."""
+    # Not about the company list: tests/integration/test_company_list.py is.
+    monkeypatch.setattr("aegis.intelligence.subjects.COMPANY_LIST", 0)
     import httpx
 
     from aegis.persistence.database import session_factory
