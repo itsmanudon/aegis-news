@@ -83,6 +83,9 @@ class JobReport(BaseModel):
     company_queries: tuple[str, ...] = ()
     company_runs: tuple[ProviderRun, ...] = ()
     company_error: str | None = None
+    # Articles an earlier run did not finish, which this one submitted again.
+    news_resumed: int = 0
+    news_error: str | None = None
     # Indian feeds (N1): None when job_india_enabled is off.
     india_run: ProviderRun | None = None
     india_error: str | None = None
@@ -156,6 +159,7 @@ class JobReport(BaseModel):
             providers_ok
             and not self.failed
             and self.company_error is None
+            and self.news_error is None
             and self.india_error is None
             and self.temporal_error is None
             and not (self.coverage_strict and self.feed_shortfalls(FILING_PROVIDERS))
@@ -376,7 +380,9 @@ async def run(
             submissions = TemporalSubmissions(settings, execution_timeout=None)
             submissions.client = environment.client
             async with build_worker(environment.client, settings, service):
-                runner = ProviderRunner(settings, store, resubmit_unfinished=True)
+                runner = ProviderRunner(
+                    settings, store, resubmit_unfinished=True, deadline=deadline
+                )
                 gateway = DirectGateway(service.repository, submissions)
                 if india_only:
                     report = ProviderRun(
@@ -412,13 +418,23 @@ async def run(
                             adapters,
                         )
                     )
+                news: tuple[str, ...] = ()
+                news_error: str | None = None
+                if not india_only:
+                    sent = {
+                        workflow_id
+                        for run in (report, *company_runs)
+                        for outcome in run.outcomes
+                        for workflow_id in outcome.workflow_ids
+                    }
+                    news, news_error = await runner.resume_news(gateway, sent)
                 # Its own runner: only filings have an analysis budget.
                 filings = ProviderRunner(
                     settings,
                     store,
                     resubmit_unfinished=True,
                     filing_budget=settings.job_india_analysis_limit,
-                    filing_deadline=deadline,
+                    deadline=deadline,
                 )
                 india, india_error = await india_feeds(settings, filings, store, gateway, adapters)
                 workflow_ids = {
@@ -436,7 +452,7 @@ async def run(
                     india_error = india_error or resume_error
                     waiting = await asyncio.to_thread(store.waiting_filings)
                 waited = await wait_for(
-                    environment.client, store, workflow_ids.union(resumed), deadline
+                    environment.client, store, workflow_ids.union(news, resumed), deadline
                 )
             # The worker has stopped. What it signed while stopping is done too.
             late = await asyncio.to_thread(link_signed, store, waited.running)
@@ -451,6 +467,8 @@ async def run(
         company_queries=tuple(queries),
         company_runs=tuple(company_runs),
         company_error=company_error,
+        news_resumed=len(news),
+        news_error=news_error,
         india_run=india,
         india_error=india_error,
         indian_companies=companies,

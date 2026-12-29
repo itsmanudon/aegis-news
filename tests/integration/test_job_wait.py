@@ -7,6 +7,7 @@ failed, all analysed and signed. The state of a filing now comes from what is st
 import asyncio
 import contextlib
 import time
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -276,6 +277,77 @@ async def test_at_the_time_limit_the_rest_is_still_running_and_the_next_run_fini
         )
         # The analyses already stored were used, not made again.
         assert not connection.execute(repeated.having(func.count() > 1)).all()
+
+
+class News:
+    """A provider's articles for one night. The next night's search does not return them."""
+
+    def __init__(self, *numbers):
+        self.numbers = numbers
+
+    async def fetch(self, query, limit, country=None):
+        return FetchBatch(
+            records=tuple(
+                ExternalNewsRecord(
+                    provider="newsdata",
+                    provider_item_id=f"news-{n}",
+                    title=f"Synthetic Company {n} reports results",
+                    description="Synthetic news text.",
+                    article_url=f"https://publisher.test/{n}",
+                    publisher_name="Synthetic Publisher",
+                )
+                for n in self.numbers
+            )
+        )
+
+
+async def test_news_still_running_at_the_time_limit_is_finished_the_next_night(
+    job_settings, monkeypatch, submissions
+):
+    """With the Indian feeds off, as in production, and the article gone from the search."""
+    settings, engine = job_settings
+    monkeypatch.setattr(daily, "POLL_SECONDS", 0.2)
+    sign = AnalysisPipeline.sign
+
+    def slow(self, document_id, *args):
+        if "Company 2" in self.repository.get_document(document_id).title:
+            time.sleep(4)
+            raise ConnectionError("cut off")
+        return sign(self, document_id, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AnalysisPipeline, "sign", slow)
+        short = settings.model_copy(update={"job_timeout_seconds": 6})
+        first = await run(short, {"newsdata": News(1, 2, 3)})
+    assert (first.completed, first.failed, first.still_running) == (2, (), 1) and first.ok
+
+    submissions.clear()
+    second = await run(settings, {"newsdata": News()})
+    assert len(submissions) == 1  # only the unfinished one
+    assert (second.completed, second.news_resumed, second.still_running) == (1, 1, 0)
+    assert second.ok, second
+    assert count(engine, SignedManifestRow.__table__) == 3
+    with engine.connect() as connection:
+        repeated = select(AnalysisRow.document_id, AnalysisRow.analysis_type).group_by(
+            AnalysisRow.document_id, AnalysisRow.analysis_type
+        )
+        assert not connection.execute(repeated.having(func.count() > 1)).all()
+
+    submissions.clear()
+    third = await run(settings, {"newsdata": News()})
+    assert submissions == [] and (third.completed, third.news_resumed) == (0, 0) and third.ok
+
+    # Not for ever: an article older than three days is left.
+    with engine.begin() as connection:
+        connection.execute(
+            update(ProviderArticleRow.__table__).values(
+                document_id=None,
+                workflow_id=ProviderArticleRow.article_id,
+                acquired_at=ProviderArticleRow.acquired_at - timedelta(days=4),
+            )
+        )
+    assert (await run(settings, {"newsdata": News()})).news_resumed == 0
+    assert submissions == []
 
 
 async def test_no_filing_is_submitted_after_the_time_limit(night, submissions):

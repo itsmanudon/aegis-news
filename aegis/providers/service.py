@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -101,7 +101,7 @@ class ProviderRunner:
         *,
         resubmit_unfinished: bool = False,
         filing_budget: int | None = None,
-        filing_deadline: float | None = None,
+        deadline: float | None = None,
     ) -> None:
         self.settings, self.store, self.metrics = settings, store, metrics
         # The daily job's Temporal server forgets every workflow when it stops, so an
@@ -110,8 +110,9 @@ class ProviderRunner:
         # How many more filings this runner may submit for analysis; None is no limit.
         # A filing past it is stored and left for a later run.
         self.filing_budget = filing_budget
-        # When, on time.monotonic, to stop submitting filings: they are still stored.
-        self.filing_deadline = filing_deadline
+        # When, on time.monotonic, to stop submitting filings, which are still stored, and
+        # to stop picking up what earlier runs left.
+        self.deadline = deadline
         # Submitted by this runner. An item a feed lists twice is not submitted twice.
         self.sent: set[str] = set()
         self.lock = asyncio.Lock()
@@ -153,7 +154,7 @@ class ProviderRunner:
         return True
 
     def out_of_time(self) -> bool:
-        return self.filing_deadline is not None and time.monotonic() >= self.filing_deadline
+        return self.deadline is not None and time.monotonic() >= self.deadline
 
     async def submit(self, row: ProviderArticleRow, gateway: Gateway) -> str:
         result = await gateway.request("POST", "/api/v1/ingestions", row.request)
@@ -168,11 +169,22 @@ class ProviderRunner:
         """Submit filings earlier runs stored but did not finish, oldest first, with what is
         left of the budget. ``submitted`` holds this run's workflow ids, to leave alone.
         Returns the workflow ids, and the type of the error that stopped it early, if any."""
+        return await self.resume(
+            gateway, self.store.unfinished_filings, submitted, self.filing_budget
+        )
+
+    async def resume_news(
+        self, gateway: Gateway, submitted: set[str]
+    ) -> tuple[tuple[str, ...], str | None]:
+        """The same for articles other than filings, which have no budget."""
+        return await self.resume(gateway, self.store.unfinished_news, submitted)
+
+    async def resume(
+        self, gateway: Gateway, unfinished: Callable[..., list[ProviderArticleRow]], *args: Any
+    ) -> tuple[tuple[str, ...], str | None]:
         resumed: list[str] = []
         try:
-            for row in await asyncio.to_thread(
-                self.store.unfinished_filings, datetime.now(UTC), submitted, self.filing_budget
-            ):
+            for row in await asyncio.to_thread(unfinished, datetime.now(UTC), *args):
                 if self.out_of_time():
                     break
                 resumed.append(await self.submit(row, gateway))

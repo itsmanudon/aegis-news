@@ -36,9 +36,9 @@ from aegis.providers.models import (
 )
 
 Json = JSON().with_variant(JSONB(), "postgresql")
-# A filing whose analysis failed or timed out is tried again for this long. One that was
-# never submitted waits as long as it takes.
-RETRY_FILINGS = timedelta(days=3)
+# An article or filing whose analysis did not finish is tried again for this long. A filing
+# that was never submitted waits as long as it takes.
+RETRY = timedelta(days=3)
 
 
 class ProviderArticleRow(Base):
@@ -248,12 +248,31 @@ class ProviderStore:
                         self.is_filing(),
                         or_(
                             ProviderArticleRow.workflow_id.is_(None),
-                            (ProviderArticleRow.acquired_at >= now - RETRY_FILINGS)
+                            (ProviderArticleRow.acquired_at >= now - RETRY)
                             & ProviderArticleRow.workflow_id.not_in(submitted),
                         ),
                     )
                     .order_by(ProviderArticleRow.acquired_at, ProviderArticleRow.article_id)
                     .limit(limit)
+                )
+            )
+
+    def unfinished_news(
+        self, now: datetime, submitted: Collection[str]
+    ) -> list[ProviderArticleRow]:
+        """Recent articles other than filings that a run submitted but did not finish,
+        oldest first. A search rarely returns an article again, so nothing else would."""
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ProviderArticleRow)
+                    .where(
+                        ProviderArticleRow.document_id.is_(None),
+                        ~self.is_filing(),
+                        ProviderArticleRow.acquired_at >= now - RETRY,
+                        ProviderArticleRow.workflow_id.not_in(submitted),
+                    )
+                    .order_by(ProviderArticleRow.acquired_at, ProviderArticleRow.article_id)
                 )
             )
 

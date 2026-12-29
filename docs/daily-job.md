@@ -49,6 +49,11 @@ What the report says of an article comes from what is stored, not from the wait:
 | `failed` | Temporal says its workflow ended without that. The ids are listed | 1 |
 | `still_running` | Neither, when the time limit was reached. The next run continues it, using the analyses already stored | 0, with a warning |
 
+The next run finds what is unfinished in its own tables, not in the feed or the search, which
+may no longer return it: filings as in "Filing volume" below, and every other article for
+three days (`news_resumed`). That includes one whose workflow failed. `--india-only` leaves
+the other articles for the next full run.
+
 `AEGIS_JOB_TIMEOUT_SECONDS` limits the **whole job** from its start: 25 minutes, so a job that
 starts at 21:30 UTC ends by about 21:55, before StockViz reads. After it no filing is
 submitted; what the feeds gave is still stored. Steps in progress are finished first.
