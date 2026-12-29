@@ -248,20 +248,22 @@ async def india_feeds(
     """One poll of each enabled Indian feed, when the setting is on."""
     if not settings.job_india_enabled:
         return None, None
-    names: list[ProviderName] = list(settings.job_india_providers)
+    collectors = list(settings.job_india_providers)
+    if settings.job_india_publisher_feeds and "rss" not in collectors:
+        collectors.append("rss")
+    names: list[ProviderName] = list(collectors)
     options = FetchOptions(query="india feeds", limit=1)
     if adapters is not None and all(name in adapters for name in names):
         return await runner.execute(names, options, gateway, adapters), None
     try:
-        feeds = load_feeds(settings.job_india_feed_file)
+        feeds = load_feeds(settings.job_india_feed_file).turn_on(settings.job_india_publisher_feeds)
     except (OSError, ValueError) as exc:
         logger.error("india_feed_file_unreadable", extra={"error": type(exc).__name__})
         return None, type(exc).__name__
     async with make_feed_client() as client:
         http = FeedHttp(client, feeds, store)
         built: dict[str, Acquisition] = {
-            name: FeedProvider(name, feeds, http, settings.job_india_limit)
-            for name in settings.job_india_providers
+            name: FeedProvider(name, feeds, http, settings.job_india_limit) for name in collectors
         }
         return await runner.execute(names, options, gateway, built), None
 

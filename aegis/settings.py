@@ -92,13 +92,15 @@ class Settings(BaseSettings):
     # Indian sources (board task N1): exchange filings and publisher RSS headlines, read
     # from the feeds in job_india_feed_file. Off by default; when on, the daily job polls
     # each enabled feed once. Exchange filing feeds are kept whole; job_india_limit caps
-    # the publisher headline feeds only.
+    # the publisher headline feeds only. Those are all off in the feed file until the owner
+    # confirms each publisher's terms (board O7): job_india_publisher_feeds names, by feed
+    # id, the ones to poll anyway, and is the only way to turn one on from a setting.
     job_india_enabled: bool = False
     job_india_providers: list[Literal["nse_filings", "bse_filings", "rss"]] = [
         "nse_filings",
         "bse_filings",
-        "rss",
     ]
+    job_india_publisher_feeds: list[str] = []
     job_india_feed_file: Path = Path("data/feeds/india.json")
     job_india_limit: int = 50
     # Every filing is stored, but at most this many are analysed and signed per run: that

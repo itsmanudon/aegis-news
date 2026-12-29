@@ -74,7 +74,8 @@
       "label": "Economic Times Markets",
       "publisher": "The Economic Times",
       "publisher_url": "https://economictimes.indiatimes.com",
-      "note": "robots.txt allows the feed (disallows only /*rssarticleshow*). Times Group terms allow personal, non-commercial use; the RSS-specific terms page was not read."
+      "enabled": false,
+      "note": "robots.txt allows the feed (disallows only /*rssarticleshow*). Times Group terms allow personal, non-commercial use; the RSS-specific terms page was not read. Off until the owner confirms the terms (board O7)."
     },
     {
       "id": "moneycontrol-markets",
@@ -95,7 +96,8 @@
       "label": "Business Standard Markets",
       "publisher": "Business Standard",
       "publisher_url": "https://www.business-standard.com",
-      "note": "robots.txt allows the feed. Terms page not read."
+      "enabled": false,
+      "note": "robots.txt allows the feed. Terms page not read. Off until the owner confirms the terms (board O7)."
     },
     {
       "id": "businessline-markets",
@@ -105,7 +107,8 @@
       "label": "BusinessLine Markets",
       "publisher": "The Hindu BusinessLine",
       "publisher_url": "https://www.thehindubusinessline.com",
-      "note": "robots.txt allows the feed. Terms page not read."
+      "enabled": false,
+      "note": "robots.txt allows the feed. Terms page not read. Off until the owner confirms the terms (board O7)."
     },
     {
       "id": "mint-markets",

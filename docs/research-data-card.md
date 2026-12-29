@@ -73,9 +73,8 @@ NSE corporate actions have no `published_at`, because the feed's times are wrong
 
 ## Publishers held back
 
-The Economic Times, Business Standard and BusinessLine are collected and analysed locally but
-never enter the feed; Moneycontrol and Mint are off and on the same list
-(`aegis/intelligence/hold.py`). The owner has not confirmed their terms. **So feed data has no
+The Economic Times, Business Standard, BusinessLine, Moneycontrol and Mint never enter the
+feed (`aegis/intelligence/hold.py`), and their own RSS feeds are off by default. The owner has not confirmed their terms. **So feed data has no
 Indian publisher headlines from these five**, and a study on a local database that includes
 them cannot be repeated from the feed.
 

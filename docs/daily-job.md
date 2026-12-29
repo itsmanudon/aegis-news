@@ -61,8 +61,9 @@ returns ten articles, so a busy name (Apple) can take most of a query's articles
 ## Indian sources (off by default)
 
 With `AEGIS_JOB_INDIA_ENABLED=true` the job also polls the Indian feeds after the
-providers and company searches: NSE and BSE filings and Indian business RSS headlines,
-each enabled feed in `AEGIS_JOB_INDIA_FEED_FILE` once. Exchange feeds are kept whole;
+providers and company searches: NSE and BSE filings, each enabled feed in
+`AEGIS_JOB_INDIA_FEED_FILE` once. Publisher RSS feeds are off until the owner confirms their
+terms, and are polled only when `AEGIS_JOB_INDIA_PUBLISHER_FEEDS` names them. Exchange feeds are kept whole;
 publisher feeds keep at most `AEGIS_JOB_INDIA_LIMIT` items each. They need no key and no
 budget; a feed that answers 403 or 429 stops its provider for the run and the day. See
 [india-sources.md](india-sources.md).
@@ -137,7 +138,8 @@ in all, at most 0.5 s to read a page.
 | `AEGIS_JOB_COMPANY_FILE` | none | Seed file whose companies are searched by name, e.g. `data/instruments/stockviz.json` |
 | `AEGIS_JOB_COMPANY_REQUESTS` | `0` | NewsData.io requests for company searches per run, 0 to 50. 0 turns them off |
 | `AEGIS_JOB_INDIA_ENABLED` | `false` | Poll the Indian feeds too (N1) |
-| `AEGIS_JOB_INDIA_PROVIDERS` | `["nse_filings","bse_filings","rss"]` | Which feed collectors run |
+| `AEGIS_JOB_INDIA_PROVIDERS` | `["nse_filings","bse_filings"]` | Which feed collectors run. `rss` alone polls nothing: no publisher feed is on in the feed file |
+| `AEGIS_JOB_INDIA_PUBLISHER_FEEDS` | `[]` | Ids of publisher feeds to poll, e.g. `["et-markets"]`. Only for publishers whose terms the owner has confirmed ([india-sources.md](india-sources.md)) |
 | `AEGIS_JOB_INDIA_FEED_FILE` | `data/feeds/india.json` | The feeds; nothing else is requested |
 | `AEGIS_JOB_INDIA_LIMIT` | `50` | Headlines kept per publisher feed per run, 1 to 1000. Exchange feeds are kept whole |
 | `AEGIS_JOB_INDIA_ANALYSIS_LIMIT` | `1500` | Filings analysed and signed per run, 1 to 20000. The rest are stored and wait |
