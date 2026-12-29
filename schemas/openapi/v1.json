@@ -433,6 +433,32 @@
             "title": "Scheme",
             "type": "string"
           },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping held, in the exchange's calendar. Null: unknown.",
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the mapping no longer held. Null: no end has been seen.",
+            "title": "Valid To"
+          },
           "venue": {
             "anyOf": [
               {
@@ -3999,6 +4025,7 @@
       },
       "SentimentResult": {
         "additionalProperties": false,
+        "description": "A sentiment prediction. The analysis's ``model_name`` says how far to trust it.\n\n``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a\nfixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a\nresearch feature. ``aegis-tone/...`` is the entity tone model of read contract v2.",
         "properties": {
           "confidence": {
             "maximum": 1.0,
@@ -5153,7 +5180,7 @@
     },
     "/api/v1/assets/mappings": {
       "get": {
-        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.",
+        "description": "Mappings ordered by identifier, optionally narrowed to one entity or listing.\n\nClosed mappings are included, with their dates, so a listing can appear more than once.\n``valid_on`` keeps those that may have held on a day; an unknown start passes.",
         "operationId": "mappings_api_v1_assets_mappings_get",
         "parameters": [
           {
@@ -5200,6 +5227,23 @@
                 }
               ],
               "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "valid_on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Valid On"
             }
           },
           {

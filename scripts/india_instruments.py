@@ -4,6 +4,9 @@
         --nse ~/aegis-data/instruments/nse_EQUITY_L_20261211.csv \\
         --nse ~/aegis-data/instruments/nse_SME_EQUITY_L_20261211.csv \\
         --bse ~/aegis-data/instruments/bse_EQ_SCRIP_20261211.csv \\
+        --symbol-changes ~/aegis-data/instruments/nse_symbolchange_20261211.csv \\
+        --name-changes ~/aegis-data/instruments/nse_namechange_20261211.csv \\
+        --list-date 2026-12-11 \\
         --output ~/aegis-data/instruments/india.json \\
         --sample data/instruments/india.sample.json
 
@@ -20,6 +23,10 @@ Inputs, all public exchange files (never Kite data):
   its name is kept, so seeding adds the ISIN and BSE code to that entity instead of
   creating a second one.
 
+- Optional: NSE's symbol-change and name-change files (aegis/entities/nse_changes.py). They
+  add former symbols with their dates, and former names as aliases. ``--list-date`` is the
+  day of the equity lists; a change after it is left out.
+
 One entity per company, joined on ISIN, with its NSE symbol (XNSE), BSE scrip code (XBOM)
 and ISIN. Aliases: each exchange's company name and the name without "Limited"/"Ltd".
 The same inputs always give the same file.
@@ -30,12 +37,14 @@ import csv
 import json
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from aegis.entities.nse_changes import histories, name_changes, symbol_changes
 from aegis.entities.registry import ISIN, InstrumentSeed
-from aegis.intelligence.resolution import normalized_name
+from aegis.intelligence.resolution import match_keys, normalized_name
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGAL = re.compile(r"[\s,.]*\b(limited|ltd)\b\.?\s*$", re.I)
@@ -211,6 +220,76 @@ def build(
     return seeds, report
 
 
+def add_history(
+    seeds: list[dict[str, Any]],
+    nse: list[dict[str, str]],
+    symbols: Path,
+    names: Path,
+    listed_on: date,
+    others: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Add NSE's former symbols, dated, and former names to ``seeds``, and report on it.
+
+    A former name that any other company bears now, or bore too, is left out: as an alias
+    it would make both unresolvable. ``others`` are entities outside the list to respect.
+    """
+    holder = {
+        listing["identifier"]: seed
+        for seed in seeds
+        for listing in seed["listings"]
+        if listing.get("venue") == "XNSE"
+    }
+    found, report = histories(
+        {row["SYMBOL"]: row["NAME OF COMPANY"] for row in nse if row["SYMBOL"] in holder},
+        symbol_changes(symbols),
+        name_changes(names),
+        listed_on,
+    )
+    owners: dict[str, set[str]] = defaultdict(set)
+    for item in (*seeds, *others):
+        for name in (item["name"], *item.get("aliases", ())):
+            for key in match_keys(name):
+                owners[key].add(normalized_name(item["name"]))
+    bearers = Counter(
+        key
+        for history in found.values()
+        for key in {key for name in history.names for key in match_keys(name)}
+    )
+    shared: list[str] = []
+    counts = Counter[str]()
+    for symbol, history in found.items():
+        seed = holder[symbol]
+        own = normalized_name(seed["name"])
+        for name in history.names:
+            keys = match_keys(name)
+            if any(owners[key] - {own} or bearers[key] > 1 for key in keys):
+                shared.append(f"{symbol}: {name}")
+                continue
+            for alias in (name, plain(name)):
+                if normalized_name(alias) not in map(
+                    normalized_name, (seed["name"], *seed["aliases"])
+                ):
+                    seed["aliases"].append(alias)
+                    counts["former_name_aliases"] += 1
+        for period in history.periods:
+            dates = {
+                key: day.isoformat()
+                for key, day in (("valid_from", period.valid_from), ("valid_to", period.valid_to))
+                if day
+            }
+            if period.valid_to is None:
+                for listing in seed["listings"]:
+                    if listing.get("venue") == "XNSE" and listing["identifier"] == symbol:
+                        listing.update(dates)
+                counts["current_symbols_with_a_start"] += bool(dates)
+            else:
+                listing = {"identifier": period.symbol, "venue": "XNSE", **dates}
+                seed["listings"].insert(-1, listing)  # the ISIN stays last
+                counts["former_symbols"] += 1
+        InstrumentSeed.model_validate(seed)
+    return {**report, **counts, "former_names_shared": sorted(shared)}
+
+
 def sample(seeds: list[dict[str, Any]], aliases: dict[str, list[str]]) -> list[dict[str, Any]]:
     """Every hand-aliased company plus the first 20 others: a small file for review."""
 
@@ -241,21 +320,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--existing", type=Path, default=ROOT / "data" / "instruments" / "stockviz.json"
     )
+    parser.add_argument("--symbol-changes", type=Path, help="NSE's symbolchange.csv")
+    parser.add_argument("--name-changes", type=Path, help="NSE's namechange.csv")
+    parser.add_argument(
+        "--list-date", type=date.fromisoformat, help="the day of the equity lists, YYYY-MM-DD"
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--sample", type=Path)
     args = parser.parse_args(argv)
+    history = (args.symbol_changes, args.name_changes, args.list_date)
+    if any(history) and not all(history):
+        parser.error("--symbol-changes, --name-changes and --list-date go together")
     try:
         aliases: dict[str, list[str]] = {
             k: v
             for k, v in json.loads(args.aliases.read_text(encoding="utf-8")).items()
             if not k.startswith("_")
         }
+        nse = [r for path in args.nse for r in nse_rows(path)]
         seeds, report = build(
-            [r for path in args.nse for r in nse_rows(path)],
+            nse,
             [r for path in args.bse for r in bse_rows(path)],
             aliases,
             existing_names(args.existing),
         )
+        if all(history):
+            others = json.loads(args.existing.read_text(encoding="utf-8")) if args.existing else []
+            report["history"] = add_history(seeds, nse, *history, others)
+            report["mappings"] = sum(len(s["listings"]) for s in seeds)
+            report["aliases"] = sum(len(s["aliases"]) for s in seeds)
     except (OSError, ValueError, KeyError) as exc:
         print(f"inputs rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

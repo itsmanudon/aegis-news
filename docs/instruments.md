@@ -12,6 +12,7 @@ rarely, and a write route would be one more surface to secure.
 ```sh
 python -m aegis.entities.seed instruments.json --dry-run   # validate and report
 python -m aegis.entities.seed instruments.json             # write
+python -m aegis.entities.seed india.json --complete-on 2026-12-28   # a whole Indian list
 ```
 
 The file is a JSON array. Each item is one entity:
@@ -40,12 +41,14 @@ The file is a JSON array. Each item is one entity:
   `NYSE` or `NASD`, are rejected. Add a code to the list, checked against ISO 10383,
   when a new venue is needed.
 - An entity listed on two venues is one item with two listings.
-- **A listing belongs to one entity.** The database holds scheme, identifier and venue
-  unique on their own. A file that gives an existing listing to a different entity
-  skips it and names it under `listing_conflicts` in the report.
-- **The seed only adds.** A listing stored for an entity in the file that the file no
-  longer lists stays, and is named under `listings_not_in_file`. Remove it by hand if
-  it is wrong.
+- **`valid_from` and `valid_to`** on a listing are optional days from an exchange file
+  ("Validity dates" below). Leave them out when the file does not say.
+- **An open listing belongs to one entity.** The database allows one mapping without an end
+  date per scheme, identifier and venue. A file that gives an open listing to a different
+  entity skips it and names it under `listing_conflicts` in the report.
+- **The seed never deletes.** A listing stored for an entity in the file that the file no
+  longer lists stays open, and is named under `listings_not_in_file`, unless the file is a
+  complete Indian list (`--complete-on`).
 
 The whole file is validated before anything is written, the write is one transaction,
 and running the same file again changes nothing. The command prints a report as JSON.
@@ -53,6 +56,92 @@ Exit code 2 means the file was rejected.
 
 An entity that already exists under the same name is reused, so seeding can attach
 listings to entities that were created earlier.
+
+## Validity dates
+
+Every mapping has two optional days, in the exchange's calendar (Indian time):
+
+| Field | Meaning |
+| --- | --- |
+| `valid_from` | The first day the listing identified the company. **Null: unknown** |
+| `valid_to` | The first day it no longer did. **Null: no end has been seen** |
+
+**An unknown start stays null. Nothing fills it with a guess.** That is every ISIN and every
+BSE code, and an NSE symbol with no recorded change. NSE's "date of listing" is not used:
+in its file of 28 Dec 2026, 17 of the 418 symbol changes that led to a listed symbol are
+dated before that symbol's listing date. `created_at` still says when Aegis stored the
+mapping, which is not when it became true.
+
+### Closing and returning
+
+A rebuilt company list is applied with `--complete-on` and the day of the exchange files:
+
+- **Dropped:** an open NSE, BSE or Indian ISIN listing that the list no longer gives its
+  company is closed, with `valid_to` set to the list's day. The list shows only that the
+  listing had gone by then, so the real end is on or before `valid_to`. When NSE's
+  symbol-change file gives the exact day, that day is used, also later in place of a
+  list's day. The company, its names and the mapping stay.
+- **Returned:** a closed listing that a later list holds again gets a second mapping starting
+  on that list's day, for the same company. The gap stays visible.
+- **Without `--complete-on` nothing is closed** for being absent, and a closed listing is not
+  reopened (`listings_closed_here` in the report). So reseeding `stockviz.json` cannot bring
+  back an old symbol.
+- **Refused, writing nothing:** a list older than dates already stored, and a list that would
+  close more than 100 listings (`--close-limit`), which usually means one of the three
+  files was missing. Run `--dry-run` first and read `mappings_closed`.
+
+### Which mapping a document uses
+
+The one valid on **the document's own day**: `published_at`, never later than
+`first_seen_at`, or `first_seen_at` when the source gives no time (`aegis/entities/validity.py`).
+This holds for a filing's scrip code and symbol, the `isin` of an `entity_link` row, and the
+feed's `instruments` and listing filters. A company with no ISIN valid that day, such as
+one already delisted, keeps its link with a null `isin`.
+
+A null start cannot rule a mapping out. When two could hold on one day, a known start wins,
+then the one that ended soonest. So a 2009 filing under a symbol given up in 2010 goes to
+the company that gave it up, not to today's holder, and an ISIN that was replaced wins over
+its replacement until the day it was dropped. The feed's `instruments` lists every mapping
+that may have held.
+
+### NSE's symbol and name changes
+
+`aegis/entities/nse_changes.py` reads two public NSE files, dates written `07-MAR-2022`:
+
+| File | Columns |
+| --- | --- |
+| `symbolchange.csv` | `NAME OF THE COMPANY`, `OLD SYMBOL`, `NEW SYMBOL`, `EFFECTIVE DATE` |
+| `namechange.csv` | `SYMBOL`, `OLD NAME OF THE COMPANY`, `NEW NAME OF THE COMPANY`, `EFFECTIVE DATE` |
+
+A company's symbols are followed back from the one it has now: each former symbol becomes a
+closed mapping, and each change dates the symbol it led to. Former names become aliases,
+without dates, because an old name still means the same company in a later story.
+
+What is left out, and named or counted under `history` in the generator's report:
+
+- **Changes whose company names disagree** with the listed company (a 1996 row under `SIEL`
+  names a different one).
+- **A former name that another company bears or bore** (`former_names_shared`), such as "Tata
+  Motors Limited" for `TMPV`. As an alias it would leave both unresolved.
+- **Changes after the day of the list** (`--list-date`).
+- **Companies no longer listed.** Neither file has an ISIN, so nothing ties them to an entity.
+  **Companies delisted before Aegis's first list (11 Dec 2026) are still missing**, and
+  history before that day covers survivors only.
+
+From NSE's files of 28 Dec 2026 (main board only; a local check, not committed): 1,084 symbol
+changes, of which 510 were attached to 418 listed companies, and 1,074 aliases from former
+names. 17 former names were shared and 2 name changes were refused.
+
+### Migration
+
+`mapping_validity_0001` adds the two nullable columns and lets a listing have several closed
+periods, still with one open one. Rows stored before it keep null dates. Going back needs one
+undated row per listing, so `downgrade` copies the dated rows to `asset_mappings_dated` and
+keeps the open one, or the last to end; a later `upgrade` restores them all. While
+downgraded, a closed listing looks current again.
+
+`tests/fixtures/instruments/` holds made-up companies in the two formats. NSE's own files are
+not committed.
 
 ## The StockViz seed file
 
@@ -114,10 +203,15 @@ python scripts/india_instruments.py \
   --nse ~/aegis-data/instruments/nse_EQUITY_L_20261211.csv \
   --nse ~/aegis-data/instruments/nse_SME_EQUITY_L_20261211.csv \
   --bse ~/aegis-data/instruments/bse_EQ_SCRIP_20261211.csv \
+  --symbol-changes ~/aegis-data/instruments/nse_symbolchange_20261211.csv \
+  --name-changes ~/aegis-data/instruments/nse_namechange_20261211.csv \
+  --list-date 2026-12-11 \
   --output ~/aegis-data/instruments/india.json \
   --sample data/instruments/india.sample.json
-python -m aegis.entities.seed ~/aegis-data/instruments/india.json --dry-run
+python -m aegis.entities.seed ~/aegis-data/instruments/india.json --complete-on 2026-12-11 --dry-run
 ```
+
+The two change files and `--list-date` go together and are optional.
 
 The full file (about 1.3 MB) lives outside git in `~/aegis-data/instruments/`, beside the
 exchange files it was built from; `data/instruments/india.json` is ignored. The committed
@@ -243,17 +337,23 @@ are reachable. The seed command always writes keys.
 | --- | --- |
 | `limit`, `cursor` | Paging, as on other collections |
 | `as_of` | Only mappings created at or before this time |
+| `valid_on` | Only mappings that may have held on this day; an unknown start passes |
 | `entity_id` | Mappings of one entity |
 | `scheme` | `exchange_symbol`, `isin` or `provider_id` |
 | `venue`, `identifier` | Exact match |
+
+Each mapping carries `valid_from` and `valid_to`. **Closed mappings are listed too**, so a
+symbol can appear more than once, once per period: join on the dates, or ask with
+`valid_on`. `as_of` goes by when the mapping was stored; the dates are what Aegis knows now,
+so an end date can be one that was not known at `as_of`.
 
 The incremental feed returns a document's instruments inside each bundle and can filter
 by them. See [feed.md](feed.md).
 
 ## Limits to know
 
-- **Mappings are timeless.** A mapping has a creation time and no end date. A symbol
-  that changes or is delisted needs a new seed file; the old mapping stays.
+- **Most start dates are unknown**, and an end date seen from a list can be late by the time
+  between two lists ("Validity dates" above).
 - **A mapping added later links older documents too.** The link is computed when the
   feed is read. A consumer that must not look ahead should compare its own first-seen
   time for the link, not assume the link existed when the document was published.

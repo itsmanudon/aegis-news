@@ -29,6 +29,7 @@ from aegis.domain.models import (
     ProvenanceRecord,
 )
 from aegis.entities.materialize import materialize_mentions
+from aegis.entities.validity import PREFERENCE, document_day, valid_on
 from aegis.events.outbox import stage_event
 from aegis.ingestion.repository import IngestionRepository, document_value, object_value
 from aegis.intelligence.linking import BodyMention, headline_entities
@@ -206,11 +207,13 @@ class AnalysisPipeline:
 
         Body links come from this run's resolution analysis. Mappings and names are read
         as stored now, when the link analysis is made; its ``available_at`` records that.
+        Of those mappings, only the ones valid on the document's own day are used.
         """
         resolver = Resolver()
         with self.repository.sessions() as session:
             document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
-            subject = filing_subject(session, filing_of(session, document_id))
+            day = document_day(document.published_at, document.first_seen_at)
+            subject = filing_subject(session, filing_of(session, document_id), day)
             spans = [surface for surface, _, _ in name_spans(document.title)]
             candidates, names = self.candidates(session, spans)
             headline = headline_entities(document.title, candidates, names, resolver)
@@ -232,8 +235,12 @@ class AnalysisPipeline:
             isins: dict[str, str] = {}
             for mapping in session.scalars(
                 select(AssetMappingRow)
-                .where(AssetMappingRow.entity_id.in_(ids), AssetMappingRow.scheme == "isin")
-                .order_by(AssetMappingRow.entity_id, AssetMappingRow.identifier)
+                .where(
+                    AssetMappingRow.entity_id.in_(ids),
+                    AssetMappingRow.scheme == "isin",
+                    valid_on(day),
+                )
+                .order_by(AssetMappingRow.entity_id, *PREFERENCE)
             ):
                 isins.setdefault(mapping.entity_id, mapping.identifier)
             return LinkingContext(document, subject, headline, body, isins)

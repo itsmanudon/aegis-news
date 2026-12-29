@@ -94,9 +94,11 @@ An invalid cursor, a timestamp without an offset, or both parameters together re
 - **`analyses`**: canonical `AnalysisResult` records of type `topic`, `sentiment` and
   `entity_resolution`, each with provider, model name, model version, configuration
   hash and its own `available_at`. Ordered by `available_at`, then `analysis_id`.
+  The `sentiment` is a baseline, not for research: see "v1 sentiment" below.
 - **`entities`**: every entity the document resolved to, mapped to a listing or not, with
   its name, kind, the resolving analysis and the best resolution confidence.
-- **`instruments`**: one entry per asset mapping of an entity the document resolved to,
+- **`instruments`**: one entry per asset mapping of an entity the document resolved to that
+  may have held on the document's own day (`docs/instruments.md`, "Validity dates"),
   with the mapping's scheme, identifier and venue, the resolving analysis and the best
   resolution confidence. Entities with no mapping are not listed. A filtered feed still
   returns all of a document's instruments, not only the matching one. How entities and
@@ -105,6 +107,24 @@ An invalid cursor, a timestamp without an offset, or both parameters together re
   that produced the event, `occurred_at`, `available_at` and the analysis identifier.
 - **`manifests`**: the hash, key identifier and signing time of each signed manifest
   that covers the document, oldest first.
+
+### v1 sentiment is a baseline, not a research feature
+
+**Do not use v1's `sentiment` as a research feature, a trading signal or a label.** In the
+`offline` profile, which the daily job runs (`docs/daily-job.md`), it comes from
+`lexicon-sentiment`: it counts positive and negative words from a fixed list. On the Gold v3
+set it scored **macro-F1 0.39 (accuracy 0.50) on 16 short synthetic English cases**
+(`docs/evaluation/evidence/gold-v3/comparison.md`), and it has not been measured on Indian
+filings or headlines. It scores the whole document, not a company.
+
+- **How to recognise it:** `analysis_type` is `sentiment`, `model_name` is
+  `lexicon-sentiment` and `provider` is `local-baseline`.
+- **What to use instead:** v2, which leaves it out. Its `links[].sentiment` is a different,
+  trained model, off by default ("Contract v2").
+- **Why v1 has no quality label:** v1 is unchanged for its consumers. A field inside an
+  analysis would change bytes that are hashed into the signed manifest, so verification
+  would fail for every document already signed. A field beside it would say only what
+  `model_name` already does.
 
 ## Withdrawals
 
@@ -129,7 +149,8 @@ when it was read.
 
 For a sync, read the feed without instrument filters, keep each bundle's `entities`, and
 read `GET /api/v1/assets/mappings` whole on every sync (the list is small). Join the two
-locally. A new mapping then applies to every document already held. The `instruments`
+locally, using a mapping's `valid_from` and `valid_to` when they are set: closed mappings
+stay in the list. A new mapping then applies to every document already held. The `instruments`
 field and the filters stay for one-off reads.
 
 ## Verifying a bundle offline

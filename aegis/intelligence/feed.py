@@ -29,6 +29,7 @@ from aegis.contracts.feed import (
 )
 from aegis.domain.ids import DocumentId
 from aegis.domain.models import AnalysisResult, EntityResolutionResult, EventExtractionResult
+from aegis.entities.validity import TIMEZONE, covers, document_day
 from aegis.ingestion.repository import source_value
 from aegis.intelligence import hold
 from aegis.intelligence.market_time import india_linked, market_timing
@@ -59,6 +60,9 @@ Position = tuple[int, str]
 START: Position = (-1, "")
 # Analyses a consumer stores. Extraction outputs quote the article and embeddings are
 # large, so neither is returned; event extraction only supplies each event's type.
+#
+# v1's sentiment is the word-list baseline (macro-F1 0.39 on 16 cases), kept only because v1
+# is frozen. It must not be used as a research feature: docs/feed.md, "v1 sentiment".
 FEED_ANALYSES = ("topic", "sentiment", "entity_resolution")
 CURSOR_MAXIMUM = 4096
 
@@ -100,7 +104,8 @@ def decode_position(value: str, filters: dict[str, Any]) -> Position:
 
 
 def linked_to_instrument(bound: datetime, listing: dict[str, str]) -> Any:
-    """Documents with an entity resolution that leads to a matching asset mapping.
+    """Documents with an entity resolution that leads to a matching asset mapping, valid on
+    the document's own day (``document_day``; LEAST ignores a missing published_at).
 
     ``listing`` narrows the mapping by scheme, venue or identifier; empty means any.
     """
@@ -112,10 +117,17 @@ def linked_to_instrument(bound: datetime, listing: dict[str, str]) -> Any:
           JOIN asset_mappings m ON m.entity_id = o->>'entity_id'
           WHERE a.document_id = documents.document_id
             AND a.analysis_type = 'entity_resolution'
-            AND a.available_at <= :listing_bound AND m.created_at <= :listing_bound"""
+            AND a.available_at <= :listing_bound AND m.created_at <= :listing_bound
+            AND daterange(m.valid_from, m.valid_to) @> (
+              LEAST(documents.published_at, documents.first_seen_at) AT TIME ZONE :listing_zone
+            )::date"""
         + clauses
         + ")"
-    ).bindparams(listing_bound=bound, **{f"listing_{k}": v for k, v in listing.items()})
+    ).bindparams(
+        listing_bound=bound,
+        listing_zone=TIMEZONE,
+        **{f"listing_{k}": v for k, v in listing.items()},
+    )
 
 
 def read(
@@ -299,6 +311,7 @@ def read(
 
     items = []
     for document, source_url in rows:
+        day = document_day(document.published_at, document.first_seen_at)
         instruments = [
             FeedInstrument(
                 entity_id=entity.entity_id,
@@ -315,6 +328,7 @@ def read(
                 resolved[document.document_id].items()
             )
             for entity, mapping in mappings.get(entity_id, ())
+            if covers(mapping, day)
         ]
         gone = document.withdrawn_at is not None
         items.append(

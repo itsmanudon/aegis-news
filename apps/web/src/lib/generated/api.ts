@@ -27,6 +27,9 @@ export interface paths {
         /**
          * Mappings
          * @description Mappings ordered by identifier, optionally narrowed to one entity or listing.
+         *
+         *     Closed mappings are included, with their dates, so a listing can appear more than once.
+         *     ``valid_on`` keeps those that may have held on a day; an unknown start passes.
          */
         get: operations["mappings_api_v1_assets_mappings_get"];
         put?: never;
@@ -941,6 +944,16 @@ export interface components {
              * @enum {string}
              */
             scheme: "exchange_symbol" | "isin" | "provider_id";
+            /**
+             * Valid From
+             * @description First day the mapping held, in the exchange's calendar. Null: unknown.
+             */
+            valid_from?: string | null;
+            /**
+             * Valid To
+             * @description First day the mapping no longer held. Null: no end has been seen.
+             */
+            valid_to?: string | null;
             /** Venue */
             venue?: string | null;
         };
@@ -2321,7 +2334,14 @@ export interface components {
              */
             label: "positive" | "neutral" | "negative" | "mixed";
         };
-        /** SentimentResult */
+        /**
+         * SentimentResult
+         * @description A sentiment prediction. The analysis's ``model_name`` says how far to trust it.
+         *
+         *     ``lexicon-sentiment``, the document-level sentiment of the v1 feed, counts words from a
+         *     fixed list. It is a baseline (macro-F1 0.39 on 16 cases) and must not be used as a
+         *     research feature. ``aegis-tone/...`` is the entity tone model of read contract v2.
+         */
         SentimentResult: {
             /** Confidence */
             confidence: number;
@@ -2759,6 +2779,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string | null;
                 as_of?: string | null;
+                valid_on?: string | null;
                 entity_id?: string | null;
                 scheme?: ("exchange_symbol" | "isin" | "provider_id") | null;
                 venue?: string | null;

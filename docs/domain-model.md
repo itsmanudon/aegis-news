@@ -13,9 +13,9 @@ IDs are opaque prefixed UUIDs. `new_id()` centrally generates UUID4 for Python 3
 | NewsDocument | doc_ | Canonical text and its original temporal lineage |
 | Entity | ent_ | Organization/person/location identity |
 | EntityMention | mention_ | Document text span and declared evidence kind |
-| AssetMapping | map_ | External ISIN/provider ID or exchange symbol + venue |
+| AssetMapping | map_ | External ISIN/provider ID or exchange symbol + venue, with optional validity days |
 | TopicResult | within analysis | Topic prediction + confidence |
-| SentimentResult | within analysis | Model sentiment; score [-1,1], not expected return |
+| SentimentResult | within analysis | Model sentiment; score [-1,1], not expected return. From `lexicon-sentiment` it is a baseline, not a research feature ([feed.md](feed.md), "v1 sentiment") |
 | EntityExtractionResult | within analysis | Predicted surface/span, optional entity kind and confidence |
 | EntityResolutionResult | within analysis | Mention resolution prediction, including unresolved identity |
 | EmbeddingResult | within analysis | Nonempty finite vector; dimensions equal the number of values |
