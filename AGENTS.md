@@ -1,5 +1,32 @@
 # Repository instructions
 
+## Start here (cold start)
+
+- Workspace rules: `stockviz-platform/CLAUDE.md` and `docs/pipeline-board.md` (Aegis rows N*).
+- The December 2026 audit: `stockviz-platform/docs/audit/2026-12-audit.md` (branch
+  `audit/2026-12-full-audit` until merged) and its Aegis detail `docs/audit/raw/aegis.md`.
+  Tracking issue #34; issues are labelled `P0`–`P3`, `audit-2026-12` and a type.
+- **State on 21 Dec 2026.** `dev` (1161026) has the India work N1–N3g. Production deploys `main`,
+  which is the 16 Nov build, 39 commits behind (#30). The India jobs are not running in production
+  (#8). Promoting `dev` to `main` and changing Railway are the owner's steps.
+- Gates: `make check` gave ruff, mypy, pytest 624 passed and 77 skipped on 21 Dec. The MinIO and
+  Temporal integration suites and E2E were not run (#27).
+
+## Using Aegis as a research input (read before any study)
+
+Aegis is not yet a point-in-time research source. Until these issues close, do not treat its
+output as a backtestable signal:
+
+- **Coverage.** The India job keeps 50 items per feed per day, about 5% of NSE filings (#9).
+- **Timing.** There is no market-session or "actionable from" time (#10). `published_at` can be
+  months older than first sight (#11). Within a daily batch, novelty order is arbitrary (#15).
+- **History.** Reanalysis overwrites bundles (#13). Instrument mappings are timeless and
+  survivor-only (#14).
+- **Accuracy.** Linking, event types and tone are unscored on Indian data (#16; gold set N4 waits on
+  the owner). The v1 lexicon sentiment must never be used as a feature (#17).
+- **Content.** Filings carry no direction or size. Fetching exchange XBRL needs the owner's decision
+  (#12); until then the rule in "Sources" below stands.
+
 ## Git workflow
 
 ```
