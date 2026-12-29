@@ -43,7 +43,8 @@ Where a label comes from, strongest first (`rule`):
    are one type each.
 2. `exchange_category`, 0.9: the exchange's category for the filing (NSE's announcement
    subject, the corporate-action PURPOSE text), mapped by a table of substrings. Generic
-   categories ("General Updates", BSE's "BSE Announcements") fall through to 3.
+   categories ("General Updates", BSE's "BSE Announcements") fall through to 3. How the
+   first analysis finds it: "Finding a filing's metadata" in `docs/entity-linking.md`.
 3. `keywords`, 0.6: rules over the headline and summary. Every rule that matches adds its
    label; `routine` is kept only when nothing else matched.
 

@@ -35,7 +35,8 @@ A document about no known entity gets no `entity_link` analysis.
 
 **The filing's company.** An NSE or BSE filing is about the company that filed it. N1's
 collectors store the feed's company name, the BSE scrip code and a best-effort NSE symbol
-with the document. The subject is found by, in order:
+as evidence on the collected item ("Finding a filing's metadata" below). The subject is
+found by, in order:
 
 1. the BSE scrip code: exact, when it is an equity code in the company list;
 2. the company name: its match keys (and BSE's abbreviations expanded: Corpn, Inds, Engg,
@@ -44,6 +45,37 @@ with the document. The subject is found by, in order:
    several entities share, or stands alone when the name finds nothing.
 
 Otherwise the filing stays unlinked rather than guessed.
+
+### Finding a filing's metadata
+
+The item's row (`provider_articles`) gets its `document_id` only after the document's
+workflow has ended, so the first analysis cannot use it. `filing_of` in
+`aegis/intelligence/subjects.py` finds the row by either:
+
+- its `document_id`, when it is set;
+- otherwise the source and idempotency key the item was submitted with, which are also on
+  the document's ingestion and are unique there. Both must be equal, and a row that already
+  has another document is never used. Headline, link and company are not compared, so NSE's
+  and BSE's copies, or two filings that share a listing page, each keep their own metadata.
+
+Until 29 Dec 2026 (issue #39) only `document_id` was used, so **no first analysis found the
+metadata**: filings were linked by headline and typed by keywords. On the 14 recorded
+filings, through the daily job:
+
+| First analysis | Before | After |
+| --- | --- | --- |
+| Metadata found | 0 | 14 |
+| Linked by scrip code | 0 | 3 (every BSE filing) |
+| Linked by company name | 0 | 10 |
+| Linked by headline | 12 | 0 |
+| Not linked | 2 | 1 (Tata Capital Housing Finance, not in the test's company list) |
+| Typed by the exchange's feed or category | 0 | 11 |
+
+**Analyses stored before the fix are not changed.** A filing whose only analysis is its
+first one keeps its headline link and keyword types until it is analysed again with
+`python -m aegis.jobs.reanalyse`, in first-seen order because novelty reads the earlier
+documents. That adds a signed run with a new `available_at` and moves the document forward
+in the feed.
 
 **The headline.** Document text excludes the headline, so the linker scans it: every run of
 capitalised words is looked up among stored names and resolved with the resolver's rules.
@@ -75,7 +107,8 @@ State Bank of India.
 ## Local run, 11 Dec 2026
 
 `python -m aegis.jobs.reanalyse` over the 259 documents of N1's live run (local database,
-baseline models, no network): all 259 re-signed.
+baseline models, no network): all 259 re-signed. Each document's `document_id` link was
+already written, so its metadata was found; in a first analysis then it was not (see above).
 
 | Source | Documents | With links | With a row of 75+ | Filing company found |
 | --- | --- | --- | --- | --- |
