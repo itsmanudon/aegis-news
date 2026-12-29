@@ -176,6 +176,12 @@ in all, at most 0.5 s to read a page.
 | `AEGIS_PROVENANCE_KEY_ID` | `local` | Key identifier written into each signed manifest |
 | `AEGIS_S3_ADDRESSING_STYLE` | `path` | `virtual` for Railway buckets, `path` for MinIO |
 
+In production these are declared in `.railway/railway.ts`, with India off and only the NSE and
+BSE collectors. Change a value there, not on Railway: the next `railway config apply` puts a
+hand-set value back, and deletes a variable the file does not declare.
+`tests/unit/test_railway_file.py` fails when a job setting is not declared. Only
+`AEGIS_JOB_PROVIDERS`, `_QUERY`, `_LIMIT` and `_COUNTRY` keep the value Railway holds.
+
 The job always runs the analysis in strict mode (`AEGIS_AI_STRICT`): a missing model or
 an invalid prediction fails that article's workflow before it is signed, so it never
 reaches the feed half-analysed. The job exits 1, and the article is retried on the next
