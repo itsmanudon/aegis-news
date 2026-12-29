@@ -1,18 +1,32 @@
 """Acquisition staging/evidence only. Canonical documents are written by Temporal."""
 
 import base64
-from datetime import UTC, date, datetime
+from collections.abc import Collection
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, delete, select
+from sqlalchemy import (
+    JSON,
+    ColumnElement,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    delete,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from aegis.ingestion.inputs import IngestionRequest
 from aegis.persistence.models import Base, DocumentRow, SourceRow
 from aegis.providers.models import (
+    FILING_PROVIDERS,
     ArticleEvidence,
     ExternalNewsRecord,
     ProviderArticleView,
@@ -22,6 +36,9 @@ from aegis.providers.models import (
 )
 
 Json = JSON().with_variant(JSONB(), "postgresql")
+# A filing whose analysis failed or timed out is tried again for this long. One that was
+# never submitted waits as long as it takes.
+RETRY_FILINGS = timedelta(days=3)
 
 
 class ProviderArticleRow(Base):
@@ -210,6 +227,51 @@ class ProviderStore:
             row = session.get(ProviderArticleRow, article_id)
             assert row is not None
             row.workflow_id = workflow_id
+
+    @staticmethod
+    def is_filing() -> ColumnElement[bool]:
+        # prepare() starts every idempotency key with "live:<provider>:".
+        key = ProviderArticleRow.request["idempotency_key"].as_string()
+        return or_(*(key.startswith(f"live:{name}:") for name in FILING_PROVIDERS))
+
+    def unfinished_filings(
+        self, now: datetime, submitted: Collection[str], limit: int | None
+    ) -> list[ProviderArticleRow]:
+        """Stored filings with no document yet, oldest first: those never submitted, and
+        recent ones an earlier run submitted but did not finish."""
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ProviderArticleRow)
+                    .where(
+                        ProviderArticleRow.document_id.is_(None),
+                        self.is_filing(),
+                        or_(
+                            ProviderArticleRow.workflow_id.is_(None),
+                            (ProviderArticleRow.acquired_at >= now - RETRY_FILINGS)
+                            & ProviderArticleRow.workflow_id.not_in(submitted),
+                        ),
+                    )
+                    .order_by(ProviderArticleRow.acquired_at, ProviderArticleRow.article_id)
+                    .limit(limit)
+                )
+            )
+
+    def waiting_filings(self) -> int:
+        """Stored filings no run has submitted for analysis yet."""
+        with self.sessions() as session:
+            return (
+                session.scalar(
+                    select(func.count())
+                    .select_from(ProviderArticleRow)
+                    .where(
+                        ProviderArticleRow.document_id.is_(None),
+                        ProviderArticleRow.workflow_id.is_(None),
+                        self.is_filing(),
+                    )
+                )
+                or 0
+            )
 
     def completed(self, workflow_id: str, document_id: str) -> None:
         with self.sessions.begin() as session:

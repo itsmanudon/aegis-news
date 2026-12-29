@@ -1590,8 +1590,21 @@ export interface components {
         /**
          * FeedOutcome
          * @description One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.
+         *
+         *     ``items`` is ``kept`` + ``excluded`` (the feed file leaves them out on purpose) +
+         *     ``skipped`` (malformed) + ``dropped`` (over the feed's limit).
          */
         FeedOutcome: {
+            /**
+             * Coverage
+             * @description Share of the items meant to be kept that were. None when no items were read.
+             */
+            readonly coverage: number | null;
+            /**
+             * Dropped
+             * @default 0
+             */
+            dropped: number;
             /** Error */
             error?: string | null;
             /**
@@ -2047,6 +2060,11 @@ export interface components {
         };
         /** ProviderOutcome */
         ProviderOutcome: {
+            /**
+             * Deferred
+             * @default 0
+             */
+            deferred: number;
             /**
              * Duplicates
              * @default 0

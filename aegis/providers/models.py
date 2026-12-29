@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from aegis.normalization.article import Article
 
@@ -19,6 +19,8 @@ NAMES: tuple[KeyedProviderName, ...] = ("newsdata", "gnews", "newsapi", "gdelt",
 # Driven by a feed file, keyless, and run only by the daily job.
 FeedProviderName = Literal["nse_filings", "bse_filings", "rss"]
 FEED_PROVIDERS: tuple[FeedProviderName, ...] = ("nse_filings", "bse_filings", "rss")
+# Exchange feeds: every filing is kept, so a shortfall is a loss, not a choice.
+FILING_PROVIDERS: tuple[FeedProviderName, ...] = ("nse_filings", "bse_filings")
 ProviderName = Literal[
     "newsdata", "gnews", "newsapi", "gdelt", "youtube", "nse_filings", "bse_filings", "rss"
 ]
@@ -166,7 +168,11 @@ class YouTubeReference(BaseModel):
 
 
 class FeedOutcome(BaseModel):
-    """One feed's poll in a run: HTTP status (304 means unchanged), items read and kept."""
+    """One feed's poll in a run: HTTP status (304 means unchanged), items read and kept.
+
+    ``items`` is ``kept`` + ``excluded`` (the feed file leaves them out on purpose) +
+    ``skipped`` (malformed) + ``dropped`` (over the feed's limit).
+    """
 
     feed: str
     status: int | None = None
@@ -174,7 +180,17 @@ class FeedOutcome(BaseModel):
     kept: int = 0
     skipped: int = 0
     excluded: int = 0
+    dropped: int = 0
     error: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def coverage(self) -> float | None:
+        """Share of the items meant to be kept that were. None when no items were read."""
+        if self.status != 200 or self.error:
+            return None
+        wanted = self.items - self.excluded
+        return round(self.kept / wanted, 4) if wanted else 1.0
 
 
 class FetchBatch(BaseModel):
@@ -209,6 +225,8 @@ class ProviderOutcome(BaseModel):
     submitted: int = 0
     duplicates: int = 0
     skipped: int = 0
+    # Stored, but left for a later run to analyse (the run's analysis limit was reached).
+    deferred: int = 0
     images: int = 0
     videos: int = 0
     requests: int = 0

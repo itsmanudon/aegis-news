@@ -91,7 +91,8 @@ class Settings(BaseSettings):
     job_company_requests: int = 0
     # Indian sources (board task N1): exchange filings and publisher RSS headlines, read
     # from the feeds in job_india_feed_file. Off by default; when on, the daily job polls
-    # each enabled feed once and keeps at most job_india_limit items per feed.
+    # each enabled feed once. Exchange filing feeds are kept whole; job_india_limit caps
+    # the publisher headline feeds only.
     job_india_enabled: bool = False
     job_india_providers: list[Literal["nse_filings", "bse_filings", "rss"]] = [
         "nse_filings",
@@ -100,6 +101,11 @@ class Settings(BaseSettings):
     ]
     job_india_feed_file: Path = Path("data/feeds/india.json")
     job_india_limit: int = 50
+    # Every filing is stored, but at most this many are analysed and signed per run: that
+    # is the slow stage (docs/daily-job.md, "Filing volume"). The rest wait for a later run.
+    job_india_analysis_limit: int = 1500
+    # Exit 1 when an exchange feed was not read whole. Off: the report only warns.
+    job_coverage_strict: bool = False
     # The Temporal CLI the job starts as a throwaway development server.
     temporal_cli_path: str = "temporal"
 
@@ -118,6 +124,7 @@ class Settings(BaseSettings):
             or (self.job_company_requests > 0 and self.job_company_file is None)
             or self.job_timeout_seconds < 60
             or not 1 <= self.job_india_limit <= 1000
+            or not 1 <= self.job_india_analysis_limit <= 20000
             or (self.job_india_enabled and not self.job_india_providers)
         ):
             raise ValueError("Invalid security policy")

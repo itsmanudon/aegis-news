@@ -12,6 +12,7 @@ from prometheus_client import CollectorRegistry, Counter
 
 from aegis.providers.adapters import ADAPTERS, MAX_PAGES
 from aegis.providers.models import (
+    FILING_PROVIDERS,
     KEYLESS,
     FeedOutcome,
     FetchBatch,
@@ -21,7 +22,7 @@ from aegis.providers.models import (
     ProviderRun,
     ProviderStatus,
 )
-from aegis.providers.persistence import ProviderStore
+from aegis.providers.persistence import ProviderArticleRow, ProviderStore
 from aegis.providers.transport import ProviderError, ProviderHttp, make_http_client
 from aegis.settings import Settings
 
@@ -98,11 +99,15 @@ class ProviderRunner:
         metrics: ProviderMetrics | None = None,
         *,
         resubmit_unfinished: bool = False,
+        filing_budget: int | None = None,
     ) -> None:
         self.settings, self.store, self.metrics = settings, store, metrics
         # The daily job's Temporal server forgets every workflow when it stops, so an
         # article submitted by an interrupted run is submitted again until it has a document.
         self.resubmit_unfinished = resubmit_unfinished
+        # How many more filings this runner may submit for analysis; None is no limit.
+        # A filing past it is stored and left for a later run.
+        self.filing_budget = filing_budget
         self.lock = asyncio.Lock()
 
     def key(self, provider: str) -> str:
@@ -131,6 +136,37 @@ class ProviderRunner:
     def metric(self, event: str, provider: str, amount: int = 1) -> None:
         if self.metrics:
             self.metrics.add(event, provider, amount)
+
+    def may_submit(self, provider: str) -> bool:
+        """Take one place in the filing budget. Only exchange filings have one."""
+        if self.filing_budget is None or provider not in FILING_PROVIDERS:
+            return True
+        if self.filing_budget == 0:
+            return False
+        self.filing_budget -= 1
+        return True
+
+    async def submit(self, row: ProviderArticleRow, gateway: Gateway) -> str:
+        result = await gateway.request("POST", "/api/v1/ingestions", row.request)
+        workflow_id: str = result["workflow_id"]
+        await asyncio.to_thread(self.store.submitted, row.article_id, workflow_id)
+        return workflow_id
+
+    async def resume_filings(
+        self, gateway: Gateway, submitted: set[str]
+    ) -> tuple[tuple[str, ...], str | None]:
+        """Submit filings earlier runs stored but did not finish, oldest first, with what is
+        left of the budget. ``submitted`` holds this run's workflow ids, to leave alone.
+        Returns the workflow ids, and the type of the error that stopped it early, if any."""
+        resumed: list[str] = []
+        try:
+            for row in await asyncio.to_thread(
+                self.store.unfinished_filings, datetime.now(UTC), submitted, self.filing_budget
+            ):
+                resumed.append(await self.submit(row, gateway))
+        except Exception as exc:
+            return tuple(resumed), type(exc).__name__
+        return tuple(resumed), None
 
     async def execute(
         self,
@@ -163,6 +199,7 @@ class ProviderRunner:
                     fetched = submitted = duplicates = skipped = images = videos = requests = 0
                     request_start = http.requests
                     workflows: list[str] = []
+                    deferred: set[str] = set()
                     feeds: tuple[FeedOutcome, ...] = ()
                     try:
                         adapter = (
@@ -219,14 +256,10 @@ class ProviderRunner:
                                     or options.retry_failed
                                     or (self.resubmit_unfinished and row.document_id is None)
                                 )
-                                if retry:
-                                    result = await gateway.request(
-                                        "POST", "/api/v1/ingestions", row.request
-                                    )
-                                    await asyncio.to_thread(
-                                        self.store.submitted, row.article_id, result["workflow_id"]
-                                    )
-                                    workflows.append(result["workflow_id"])
+                                if retry and not self.may_submit(name):
+                                    deferred.add(row.article_id)
+                                elif retry:
+                                    workflows.append(await self.submit(row, gateway))
                                     submitted += 1
                                     self.metric("items_ingested", name)
                                 else:
@@ -248,6 +281,7 @@ class ProviderRunner:
                             submitted=submitted,
                             duplicates=duplicates,
                             skipped=skipped,
+                            deferred=len(deferred),
                             images=images,
                             videos=videos,
                             requests=requests,
@@ -270,6 +304,7 @@ class ProviderRunner:
                             submitted=submitted,
                             duplicates=duplicates,
                             skipped=skipped,
+                            deferred=len(deferred),
                             images=images,
                             videos=videos,
                             requests=requests,

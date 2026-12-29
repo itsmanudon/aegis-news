@@ -17,7 +17,7 @@ from aegis.providers.feeds import (
     load_feeds,
     parse_items,
 )
-from aegis.providers.models import FetchOptions
+from aegis.providers.models import FeedOutcome, FetchOptions
 from aegis.providers.service import ProviderRunner
 from aegis.providers.transport import ProviderError
 from aegis.settings import Settings
@@ -99,11 +99,11 @@ class Server:
         return [u for u, _ in self.requests if not u.endswith("/robots.txt")]
 
 
-def provider(name, server, feeds=None, state=None, per_feed=50):
+def provider(name, server, feeds=None, state=None, per_feed=50, **options):
     feeds = feeds or feed_file()
     client = httpx.AsyncClient(transport=httpx.MockTransport(server))
     http = FeedHttp(client, feeds, state or Validators())
-    return FeedProvider(name, feeds, http, per_feed), client
+    return FeedProvider(name, feeds, http, per_feed, **options), client
 
 
 def test_feed_file_is_valid_and_mint_is_off():
@@ -278,12 +278,108 @@ async def test_publisher_rss_keeps_headline_summary_link_time_and_skips_malforme
     assert server.feeds() == ["https://markets.example.in/feed.rss"]
 
 
-async def test_per_feed_limit_caps_items():
+BSE_URL = "https://www.bseindia.com/data/xml/announcements.xml"
+NAV_ITEM = (
+    "<item><title>Fund {n} - Growth (90{n:05d})</title>"
+    "<link>https://www.bseindia.com/xml-data/corpfiling/AttachLive/nav.pdf</link>"
+    "<scripcode>90{n:05d}</scripcode><description>MF NAV as on 10-12-2026</description>"
+    "<pubDate>11-Dec-2026 11:39:58</pubDate></item>"
+)
+
+
+def full_bse_feed(copies: int, navs: int) -> bytes:
+    """The recorded BSE items repeated under new attachment links, then NAV notices: the
+    order the real feed has, with the notices last."""
+    recorded = fixture("bse_announcements").decode("utf-8-sig")
+    start, end = recorded.index("<item>"), recorded.index("</channel>")
+    items = recorded[start:end]
+    body = "".join(items.replace("AttachLive/", f"AttachLive/{n}-") for n in range(copies))
+    body += "".join(NAV_ITEM.format(n=n) for n in range(navs))
+    return (recorded[:start] + body + recorded[end:]).encode()
+
+
+async def test_a_full_exchange_feed_keeps_every_item_not_excluded():
+    # The size of the live feed of 11 Dec 2026: 7,215 items, about 4,200 of them NAV notices.
+    server = Server(bodies={BSE_URL: full_bse_feed(copies=1005, navs=4200)})
+    adapter, client = provider("bse_filings", server)
+    async with client:
+        batch = await adapter.fetch("ignored", 1)
+    feed = batch.feeds[0]
+    assert (feed.items, feed.kept, feed.excluded) == (7215, 3015, 4200)
+    assert (feed.skipped, feed.dropped, feed.coverage) == (0, 0, 1.0)
+    assert len({r.aliases()[0] for r in batch.records}) == 3015
+
+
+async def test_the_safety_cap_counts_what_it_drops_and_not_the_exclusions_after_it():
+    server = Server(bodies={BSE_URL: full_bse_feed(copies=2, navs=4)})
+    adapter, client = provider("bse_filings", server, filing_cap=4)
+    async with client:
+        batch = await adapter.fetch("ignored", 1)
+    feed = batch.feeds[0]
+    assert (feed.items, feed.kept, feed.dropped, feed.excluded) == (10, 4, 2, 4)
+    assert feed.coverage == round(4 / 6, 4)
+
+
+async def test_the_per_feed_limit_caps_publisher_headlines_only():
+    feeds = FeedFile.model_validate(
+        {
+            "user_agent": "AegisNews/0.1 (tests)",
+            "feeds": [
+                {
+                    "id": "synthetic-markets",
+                    "provider": "rss",
+                    "kind": "headlines",
+                    "url": "https://markets.example.in/feed.rss",
+                    "label": "Synthetic Markets",
+                    "publisher": "Synthetic Markets",
+                    "publisher_url": "https://markets.example.in",
+                }
+            ],
+        }
+    )
+    adapter, client = provider("rss", Server(), feeds, per_feed=1)
+    async with client:
+        batch = await adapter.fetch("ignored", 1)
+    assert len(batch.records) == 1
+    # Three items: one kept, one over the limit, one blank headline.
+    feed = batch.feeds[0]
+    assert (feed.kept, feed.dropped, feed.skipped) == (1, 1, 1)
+    assert feed.coverage == round(1 / 3, 4)
     adapter, client = provider("nse_filings", Server(), per_feed=1)
     async with client:
         batch = await adapter.fetch("ignored", 1)
-    assert len(batch.records) == 5
-    assert batch.feeds[0].items == 3 and batch.feeds[0].kept == 1
+    assert len(batch.records) == 11 and {f.coverage for f in batch.feeds} == {1.0}
+
+
+def test_coverage_leaves_out_exclusions_and_is_unknown_when_nothing_was_read():
+    def coverage(**values):
+        return FeedOutcome(feed="f", **values).coverage
+
+    assert coverage(status=200, items=10, kept=4, excluded=5, skipped=1) == 0.8
+    assert coverage(status=200, items=5, excluded=5) == 1.0
+    assert coverage(status=200) == 1.0
+    assert coverage(status=304) is None
+    assert coverage(status=200, error="invalid_xml") is None
+    assert coverage(error="robots_disallowed") is None
+
+
+async def test_filings_past_the_analysis_budget_are_stored_and_deferred():
+    adapter, client = provider("nse_filings", Server())
+    stage, gateway = MemoryStage(), Gateway()
+    runner = ProviderRunner(Settings(_env_file=None), stage, filing_budget=4)
+    async with client:
+        report = await runner.execute(
+            ["nse_filings"], FetchOptions(query="india feeds"), gateway, {"nse_filings": adapter}
+        )
+    outcome = report.outcomes[0]
+    assert outcome.status == "submitted" and outcome.fetched == 11
+    assert (outcome.submitted, len(outcome.workflow_ids)) == (4, 4)
+    submitted = [row for row in stage.rows.values() if row.workflow_id]
+    assert len(submitted) == 4 and outcome.deferred == len(stage.rows) - 4
+    assert len([p for p, _ in gateway.posts if p == "/api/v1/ingestions"]) == 4
+    assert runner.filing_budget == 0
+    # The budget is for filings: other providers are never deferred.
+    assert runner.may_submit("rss") and runner.may_submit("newsdata")
 
 
 async def test_second_run_is_conditional_and_unchanged_feeds_send_nothing():
@@ -372,6 +468,7 @@ async def test_malformed_items_are_skipped():
     async with client:
         batch = await adapter.fetch("ignored", 1)
     assert batch.feeds[0].skipped == 1 and batch.feeds[0].kept == 2
+    assert batch.feeds[0].coverage == round(2 / 3, 4)
     assert batch.skipped == 1
 
 
@@ -424,6 +521,10 @@ def test_daily_job_switch_is_off_by_default_and_bounded():
     for bad in (0, 1001):
         with pytest.raises(ValueError):
             Settings(job_india_limit=bad)
+    assert settings.job_coverage_strict is False
+    for bad in (0, 20001):
+        with pytest.raises(ValueError):
+            Settings(job_india_analysis_limit=bad)
     with pytest.raises(ValueError):
         Settings(job_india_enabled=True, job_india_providers=[])
 
