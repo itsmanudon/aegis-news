@@ -149,6 +149,8 @@ cores). Railway is not measured.
 | Peak memory, job + Temporal server | 437 + 825 MB | 356 + 587 MB |
 | Postgres growth | 152 MB | 83 MB, all 3,000 stored |
 
+Nothing prunes Postgres. What grows, by table, and a proposed rule: [retention.md](retention.md).
+
 No paid model is called. A downloaded-model profile (`light`, `full`) would be slower and
 was not measured. The 3,000 signed documents were 30 pages of the read feed, 28 MB of JSON
 in all, at most 0.5 s to read a page.
