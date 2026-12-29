@@ -326,7 +326,8 @@ While the entities table holds 1,000 rows or fewer, every entity is also offered
 candidate, which is how resolution worked before name keys existed. Entities written
 without keys (test fixtures, the demo seed) therefore still resolve, and near-miss
 spellings can still be scored by similarity. Beyond 1,000 entities only keyed entities
-are reachable. The seed command always writes keys.
+are reachable. The seed command always writes keys. NSE and BSE filings never use the
+similarity score, whatever the size ([entity-linking.md](entity-linking.md)).
 
 ## Reading mappings
 

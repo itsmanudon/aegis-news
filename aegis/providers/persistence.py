@@ -1,7 +1,7 @@
 """Acquisition staging/evidence only. Canonical documents are written by Temporal."""
 
 import base64
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from aegis.ingestion.inputs import IngestionRequest
-from aegis.persistence.models import Base, DocumentRow, SourceRow
+from aegis.persistence.models import Base, DocumentRow, ProvenanceRow, SourceRow
 from aegis.providers.models import (
     FILING_PROVIDERS,
     ArticleEvidence,
@@ -36,9 +36,9 @@ from aegis.providers.models import (
 )
 
 Json = JSON().with_variant(JSONB(), "postgresql")
-# A filing whose analysis failed or timed out is tried again for this long. One that was
-# never submitted waits as long as it takes.
-RETRY_FILINGS = timedelta(days=3)
+# An article or filing whose analysis did not finish is tried again for this long. A filing
+# that was never submitted waits as long as it takes.
+RETRY = timedelta(days=3)
 
 
 class ProviderArticleRow(Base):
@@ -248,12 +248,31 @@ class ProviderStore:
                         self.is_filing(),
                         or_(
                             ProviderArticleRow.workflow_id.is_(None),
-                            (ProviderArticleRow.acquired_at >= now - RETRY_FILINGS)
+                            (ProviderArticleRow.acquired_at >= now - RETRY)
                             & ProviderArticleRow.workflow_id.not_in(submitted),
                         ),
                     )
                     .order_by(ProviderArticleRow.acquired_at, ProviderArticleRow.article_id)
                     .limit(limit)
+                )
+            )
+
+    def unfinished_news(
+        self, now: datetime, submitted: Collection[str]
+    ) -> list[ProviderArticleRow]:
+        """Recent articles other than filings that a run submitted but did not finish,
+        oldest first. A search rarely returns an article again, so nothing else would."""
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ProviderArticleRow)
+                    .where(
+                        ProviderArticleRow.document_id.is_(None),
+                        ~self.is_filing(),
+                        ProviderArticleRow.acquired_at >= now - RETRY,
+                        ProviderArticleRow.workflow_id.not_in(submitted),
+                    )
+                    .order_by(ProviderArticleRow.acquired_at, ProviderArticleRow.article_id)
                 )
             )
 
@@ -291,14 +310,45 @@ class ProviderStore:
                 )
             )
 
-    def document_for_workflow(self, workflow_id: str) -> str | None:
+    def link_signed(self, signatures: Mapping[str, str]) -> set[str]:
+        """Write the document of each article whose workflow has signed one, and return
+        those workflow ids. ``signatures`` gives each workflow's provenance record, which
+        exists only once its document is analysed and signed."""
+        with self.sessions.begin() as session:
+            documents = {
+                row.provenance_id: row.subject_id
+                for row in session.execute(
+                    select(ProvenanceRow.provenance_id, ProvenanceRow.subject_id).where(
+                        ProvenanceRow.provenance_id.in_(signatures.values())
+                    )
+                )
+            }
+            signed = {w: documents[p] for w, p in signatures.items() if p in documents}
+            for article in session.scalars(
+                select(ProviderArticleRow).where(
+                    ProviderArticleRow.workflow_id.in_(signed),
+                    ProviderArticleRow.document_id.is_(None),
+                )
+            ):
+                assert article.workflow_id is not None
+                article.document_id = signed[article.workflow_id]
+            return set(signed)
+
+    def unlinked_workflows(self) -> set[str]:
+        """Workflows submitted for an article that has no document yet."""
+        return self.workflows(ProviderArticleRow.document_id.is_(None))
+
+    def finished(self, workflow_ids: Collection[str]) -> set[str]:
+        """Which of these workflows' articles already have their document."""
+        return self.workflows(
+            ProviderArticleRow.workflow_id.in_(workflow_ids),
+            ProviderArticleRow.document_id.is_not(None),
+        )
+
+    def workflows(self, *where: ColumnElement[bool]) -> set[str]:
         with self.sessions() as session:
-            return session.scalar(
-                select(ProviderArticleRow.document_id)
-                .where(ProviderArticleRow.workflow_id == workflow_id)
-                .where(ProviderArticleRow.document_id.is_not(None))
-                .limit(1)
-            )
+            found = session.scalars(select(ProviderArticleRow.workflow_id).where(*where))
+            return {workflow_id for workflow_id in found if workflow_id}
 
     def usage(self, provider: str, day: date) -> tuple[int, bool]:
         """Requests already sent today, and whether the provider has refused today."""

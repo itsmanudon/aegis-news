@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from aegis.domain.models import NewsDocument
+from aegis.entities.registry import INDIAN_VENUES
 from aegis.entities.validity import PREFERENCE, valid_on
 from aegis.intelligence.linking import BodyMention, Subject
 from aegis.intelligence.resolution import match_keys
@@ -23,6 +24,9 @@ class LinkingContext:
     headline: list[tuple[str, int]]
     body: list[BodyMention]
     isins: dict[str, str]
+    filing: bool = False
+    # Headline entities named only by a short name that starts another company's.
+    namesakes: frozenset[str] = frozenset()
 
 
 def article_of(session: Session, document_id: str) -> ColumnElement[bool]:
@@ -80,6 +84,41 @@ def filing_venue(idempotency_key: str) -> str | None:
         if idempotency_key.startswith(prefix):
             return venue
     return None
+
+
+def is_filing(session: Session, document_id: str) -> bool:
+    """Whether a document is an exchange filing, also when its metadata was not found."""
+    key = session.scalar(
+        select(IngestionRow.idempotency_key)
+        .join(DocumentRow, DocumentRow.ingestion_id == IngestionRow.ingestion_id)
+        .where(DocumentRow.document_id == document_id)
+    )
+    return filing_venue(key or "") is not None or filing_of(session, document_id) is not None
+
+
+# Fewer companies than this listed on NSE or BSE means the Indian company list is not
+# loaded: the full one has about 6,000, and data/instruments/stockviz.json has 54.
+COMPANY_LIST = 1000
+
+
+def indian_companies(session: Session) -> int:
+    """Stored companies with an open NSE or BSE listing."""
+    return (
+        session.scalar(
+            select(func.count(AssetMappingRow.entity_id.distinct())).where(
+                AssetMappingRow.scheme == "exchange_symbol",
+                AssetMappingRow.venue.in_(INDIAN_VENUES),
+                AssetMappingRow.valid_to.is_(None),
+            )
+        )
+        or 0
+    )
+
+
+def company_list_loaded(session: Session) -> bool:
+    """Until it is, no name identifies a filing's company: "Pfizer" is Pfizer Inc.'s alone
+    only because Pfizer Limited is not stored. So filings are left unlinked."""
+    return indian_companies(session) >= COMPANY_LIST
 
 
 # Abbreviations BSE writes in company names ("Bharat Petroleum Corpn Ltd"). Only

@@ -17,7 +17,11 @@ from apps.worker.intelligence_activities import IntelligenceActivities
 from tests.ingestion.test_pipeline import MemoryStorage, repository  # noqa: F401
 from tests.integration.test_entity_linking_db import NOW, document, filing, seed, uid
 
-pytestmark = [pytest.mark.integration, pytest.mark.database]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.database,
+    pytest.mark.usefixtures("small_company_list"),
+]
 RUN = "run-2"
 
 
@@ -139,7 +143,12 @@ def copies(repository):
             21,
             "Bharat Heavy Electricals Limited: Bagging of order",
             "Order from Dangote.",
-            filing(venue="XNSE", feed="nse-announcements", category="Bagging/Receiving of orders"),
+            filing(
+                venue="XNSE",
+                feed="nse-announcements",
+                category="Bagging/Receiving of orders",
+                company="Bharat Heavy Electricals Limited",
+            ),
         )
         bse = document(
             session,

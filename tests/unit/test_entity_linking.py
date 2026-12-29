@@ -67,7 +67,7 @@ def rows(result) -> dict[str, EntityLinkResult]:
 
 
 def headline(title: str) -> list[tuple[str, int]]:
-    return headline_entities(title, ENTITIES, NAMES, Resolver())
+    return headline_entities(title, ENTITIES, NAMES, Resolver())[0]
 
 
 def test_headline_scan_takes_the_longest_name_and_keeps_order():
@@ -78,7 +78,7 @@ def test_headline_scan_takes_the_longest_name_and_keeps_order():
     assert headline("tcs rises") == []
 
 
-def test_a_filing_is_about_its_company_and_others_in_the_headline_score_80():
+def test_a_filing_is_about_its_company_and_others_in_the_headline_score_70():
     title = "Bharat Heavy Electricals Ltd: Order Receipt from M/s Dangote Projects Limited"
     result = EntityLinker().link(
         doc(title), Subject(BHEL, "scrip_code"), headline(title), [], ISINS
@@ -90,7 +90,7 @@ def test_a_filing_is_about_its_company_and_others_in_the_headline_score_80():
         "scrip_code",
     )
     assert found[BHEL].isin == "INE257A01026"
-    assert (found[DANGOTE].relevance, found[DANGOTE].basis) == (80, "headline")
+    assert (found[DANGOTE].relevance, found[DANGOTE].basis) == (70, "headline")
     # Not listed in India: linked, but no ISIN.
     assert found[DANGOTE].isin is None
     assert [row.entity_id for row in result.outputs] == [BHEL, DANGOTE]

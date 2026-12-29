@@ -23,8 +23,14 @@ def workflow_identity(request: IngestionRequest) -> str:
 
 
 class TemporalSubmissions:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        execution_timeout: timedelta | None = timedelta(minutes=15),
+    ) -> None:
         self.settings = settings
+        # Counted from submission, so it includes the wait behind everything else submitted.
+        self.execution_timeout = execution_timeout
         self.client: Client | None = None
         self.lock = asyncio.Lock()
 
@@ -56,7 +62,7 @@ class TemporalSubmissions:
                 request.model_dump_json(),
                 id=workflow_id,
                 task_queue=self.settings.temporal_task_queue,
-                execution_timeout=timedelta(minutes=15),
+                execution_timeout=self.execution_timeout,
                 id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY,
                 id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
                 rpc_timeout=timedelta(seconds=5),

@@ -47,6 +47,24 @@ found by, in order:
 Otherwise the filing stays unlinked rather than guessed. Codes and symbols are read as they
 stood on the filing's day.
 
+### Filings need the company list, and exact names
+
+Two rules for exchange filings, 29 Dec 2026. News keeps the loose matcher.
+
+- **No near-miss spellings.** While Aegis stores 1,000 entities or fewer, the resolver also
+  scores every one of them by similarity ([instruments.md](instruments.md), "Small curated
+  sets"), which made Rain Industries into Reliance Industries at 100. In a filing a name
+  matches only when it equals a stored name or alias, in the headline and in the text.
+- **No links at all until the Indian company list is loaded.** That is when at least 1,000
+  stored companies have an open NSE or BSE listing (`COMPANY_LIST` in
+  `aegis/intelligence/subjects.py`; the full list has about 6,000). Before that a name can
+  look unique only because its owner is not stored: with Pfizer Inc. alone, a filing by
+  Pfizer Limited would be Pfizer Inc.'s.
+
+Filings read without the list are stored, analysed and signed without a company, and the
+daily job's report says so. [daily-job.md](daily-job.md), "Filings read before the company
+list", gives the command that links them afterwards.
+
 ### Finding a filing's metadata
 
 The item's row (`provider_articles`) gets its `document_id` only after the document's
@@ -84,18 +102,48 @@ The longest span wins ("Bharat Heavy Electricals", not also "Bharat").
 
 **The body.** The resolver's links for the extracted mentions.
 
-## Relevance, revision 1
+## Relevance, revision 2
 
 | Where | Relevance |
 | --- | --- |
 | The filing's own company | 100 |
-| Headline, the only linked entity there | 100 |
-| Headline, the first of several | 90 |
-| Headline, any other; or anyone but the filer in a filing's headline | 80 |
+| A filing's headline, anyone but the filer | 70 |
+| A news headline, a short name that starts another company's | 70 |
+| A news headline, the only linked entity there | 100 |
+| A news headline, the first of several | 90 |
+| A news headline, any other | 80 |
 | Body only, first mention in the opening 300 characters | 60, plus 5 a further mention, at most 70 |
 | Body only, later | 40, plus 5 a further mention, at most 70 |
 
 Rules, not a trained model. N4's gold set will measure them.
+
+**In a filing only the filer reaches 75, the score StockViz alerts from.** When the filer is
+unknown, nobody does. A document is a filing when its collector stored filing metadata, or
+when it came from an exchange's feed and the metadata was not found.
+
+Revision 1 (until 29 Dec 2026) gave anyone in a filing's headline 80, and 90 or 100 when the
+filer was unknown. "Reliance Commercial Finance Limited: Credit rating downgrade" then
+scored Reliance Industries 100, because "Reliance" is its alias, and "... by CRISIL" scored
+CRISIL. `tests/unit/test_filing_links.py` holds 17 such headlines: unlisted sister companies,
+rating agencies, registrars, auditors, lenders, trustees and exchanges. Stored analyses keep
+their old scores until the document is analysed again.
+
+**News headlines: a short name another company shares scores 70** (29 Dec 2026). "Reliance" is
+a short name of Reliance Industries, so "Reliance Power shares jump" scored it 100. A stored
+short name now stays below 75 when the words right after it name another company: "Power",
+"Capital", "Finance" and the like, "Home Finance" or "General Insurance", or "of Pakistan"
+after "State Bank". The company's full name or an acronym such as "RIL" elsewhere in the
+headline still counts in full. "Reliance shares rise 3%", "Reliance Jio ..." and "Tata Motors
+cuts prices" score as before. The words are `COMPANY_WORDS` in `aegis/intelligence/linking.py`.
+
+Still wrong in news, because no short word list tells them apart:
+
+- A full name or acronym that starts an unlisted subsidiary's: "Tata Steel Downstream
+  Products", "SBI Global Factors", "Kotak Mahindra Prime".
+- A rating agency, lender or exchange named in a story about somebody else ("... downgraded by
+  CRISIL") scores 80 to 100.
+- A title-case headline such as "Reliance Capital Spending Rises" scores 70, so it does not
+  alert.
 
 ## Resolver revision 4
 

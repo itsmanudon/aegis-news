@@ -554,3 +554,65 @@ async def test_untrusted_feed_times_stay_unknown_but_raw_text_is_kept():
     assert all(r.filing and r.filing.exchange_time == "11-Dec-2026 12:12:12" for r in actions)
     others = [r for r in batch.records if r.filing and r.filing.feed != "nse-corporate-actions"]
     assert all(r.published_at is not None for r in others)
+
+
+# Publisher feeds whose terms the owner has confirmed (board item O7). None so far: add one
+# here only together with that confirmation, when it is turned on in the feed file.
+CLEARED: set[str] = set()
+EXCHANGE_HOSTS = {"nsearchives.nseindia.com", "www.bseindia.com"}
+
+
+async def polled_by_the_job(monkeypatch, **changes) -> tuple[set[str], list[str]]:
+    """The feed URLs the daily job requests with these settings, and the collectors it ran."""
+    from aegis.jobs import daily
+
+    server = Server()
+    for feed in load_feeds(FEED_FILE).feeds:
+        server.bodies.setdefault(feed.url, fixture("publisher_headlines"))
+    monkeypatch.setattr(
+        daily,
+        "make_feed_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(server)),
+    )
+    settings = Settings(_env_file=None, job_india_enabled=True, **changes)
+    run, error = await daily.india_feeds(
+        settings,
+        ProviderRunner(settings, MemoryStage()),
+        Validators(),  # type: ignore[arg-type]
+        Gateway(),  # type: ignore[arg-type]
+        None,
+    )
+    assert run is not None and error is None
+    return set(server.feeds()), [outcome.provider for outcome in run.outcomes]
+
+
+async def test_switching_india_on_polls_the_exchanges_and_no_uncleared_publisher(monkeypatch):
+    feeds = load_feeds(FEED_FILE).feeds
+    uncleared = {f.id: f.url for f in feeds if f.kind == "headlines" and f.id not in CLEARED}
+    assert {"et-markets", "business-standard-markets", "businessline-markets"} <= set(uncleared)
+    # Off in the file itself, so no other caller of the collectors polls them either.
+    assert not {f.id for f in feeds if f.enabled} & set(uncleared)
+
+    polled, collectors = await polled_by_the_job(monkeypatch)
+    assert polled == set(NSE) and collectors == ["nse_filings", "bse_filings"]
+    assert {httpx.URL(url).host for url in polled} == EXCHANGE_HOSTS
+    # Asking for the publisher collector alone turns no feed on.
+    polled, _ = await polled_by_the_job(monkeypatch, job_india_providers=["rss"])
+    assert polled == set()
+
+
+async def test_a_publisher_feed_is_polled_only_when_named(monkeypatch):
+    polled, collectors = await polled_by_the_job(
+        monkeypatch, job_india_publisher_feeds=["businessline-markets"]
+    )
+    assert polled - set(NSE) == {"https://www.thehindubusinessline.com/markets/feeder/default.rss"}
+    assert collectors == ["nse_filings", "bse_filings", "rss"]
+
+
+@pytest.mark.parametrize("name", ["et-market", "bse-announcements"])
+async def test_a_name_that_is_no_publisher_feed_is_reported_and_nothing_is_polled(name):
+    from aegis.jobs.daily import india_feeds
+
+    settings = Settings(_env_file=None, job_india_enabled=True, job_india_publisher_feeds=[name])
+    run, error = await india_feeds(settings, None, None, None, None)  # type: ignore[arg-type]
+    assert run is None and error == "ValueError"

@@ -83,7 +83,9 @@ class Settings(BaseSettings):
     job_query: str = "stocks OR markets OR earnings"
     job_limit: int = 10  # articles per provider per run, at most 30
     job_country: Literal["in", "us"] | None = None
-    job_timeout_seconds: int = 1200
+    # The whole job, from its start. It must end before StockViz reads the feed: the job
+    # starts at 21:30 UTC, so the default ends it by 21:55 and the most allowed by 22:10.
+    job_timeout_seconds: int = 1500
     # Company searches (16 Nov 2026, owner-approved NewsData allowance): after the
     # general query, up to this many provider requests search the seeded companies by
     # name (jobs/company_queries.py), job_limit articles each. 0 turns them off.
@@ -92,13 +94,15 @@ class Settings(BaseSettings):
     # Indian sources (board task N1): exchange filings and publisher RSS headlines, read
     # from the feeds in job_india_feed_file. Off by default; when on, the daily job polls
     # each enabled feed once. Exchange filing feeds are kept whole; job_india_limit caps
-    # the publisher headline feeds only.
+    # the publisher headline feeds only. Those are all off in the feed file until the owner
+    # confirms each publisher's terms (board O7): job_india_publisher_feeds names, by feed
+    # id, the ones to poll anyway, and is the only way to turn one on from a setting.
     job_india_enabled: bool = False
     job_india_providers: list[Literal["nse_filings", "bse_filings", "rss"]] = [
         "nse_filings",
         "bse_filings",
-        "rss",
     ]
+    job_india_publisher_feeds: list[str] = []
     job_india_feed_file: Path = Path("data/feeds/india.json")
     job_india_limit: int = 50
     # Every filing is stored, but at most this many are analysed and signed per run: that
@@ -122,7 +126,7 @@ class Settings(BaseSettings):
             or not 1 <= self.job_limit <= 30
             or not 0 <= self.job_company_requests <= 50
             or (self.job_company_requests > 0 and self.job_company_file is None)
-            or self.job_timeout_seconds < 60
+            or not 60 <= self.job_timeout_seconds <= 2400
             or not 1 <= self.job_india_limit <= 1000
             or not 1 <= self.job_india_analysis_limit <= 20000
             or (self.job_india_enabled and not self.job_india_providers)

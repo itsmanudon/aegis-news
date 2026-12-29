@@ -47,14 +47,24 @@ of the job (below).
 | NSE Corporate Actions (`Corporate_action.xml`) | `nse_filings` | On, times not trusted | Item times are not item times. N1a (11 Dec, three reads, feed `lastBuildDate` is a 24-hour IST clock): build 12:01:17 → items 12:12:12; build 15:01:15 → 03:12:10; build 18:01:13 → 06:12:08. Every item in a read carries the same `pubDate`: the build hour on a 12-hour clock, then the month (12) where the minutes belong, then seconds that match nothing. So the field says only the date and roughly when the feed was rebuilt. `published_at` stays unknown; the raw text is in `filing.exchange_time`. Readings: `~/aegis-data/n1a/` |
 | NSE Insider Trading (`Insider_Trading.xml`) | `nse_filings` | On | Repeats items: 20 items, 12 distinct. Dedup keeps one |
 | BSE Corporate Announcements (`data/xml/announcements.xml`) | `bse_filings` | On | Plain requests accepted. About 2.3 MB and 7,200 items; every item carries the scrip code, none a category. No ETag (Cache-Control max-age 60), so every poll reads it whole. About 4,200 items are mutual fund NAV notices (seven-digit codes, many sharing one PDF); excluded |
-| Economic Times Markets | `rss` | On, local only | robots.txt allows the feed. Times Group terms allow personal, non-commercial use; the RSS terms page was not read. Held out of the feed (`docs/feed.md`) until the owner confirms the terms |
-| Business Standard Markets | `rss` | On, local only | robots.txt allows the feed; terms page not read. Held out of the feed until the owner confirms the terms |
-| The Hindu BusinessLine Markets | `rss` | On, local only | robots.txt allows the feed; terms page not read. Held out of the feed until the owner confirms the terms |
+| Economic Times Markets | `rss` | Off, terms not confirmed | robots.txt allows the feed. Times Group terms allow personal, non-commercial use; the RSS terms page was not read. Also held out of the feed (`docs/feed.md`) |
+| Business Standard Markets | `rss` | Off, terms not confirmed | robots.txt allows the feed; terms page not read. Also held out of the feed |
+| The Hindu BusinessLine Markets | `rss` | Off, terms not confirmed | robots.txt allows the feed; terms page not read. Also held out of the feed |
 | Moneycontrol Market Reports | `rss` | Off | robots.txt allows `/rss/`. No live Moneycontrol feed exists: on 11 Dec `latestnews.xml` (newest 23 Apr 2024), `buzzingstocks.xml` (Apr 2024) and `MCtopnews.xml` (2016) were all frozen. Third-party "Moneycontrol RSS" services scrape the pages, which our rules forbid. Leave off |
 | Mint Markets | `rss` | Off | A summary of the HT Media terms says they cover Mint's RSS feeds and prohibit automated crawling. Enable only after the owner reads the terms |
 
 Publisher terms pages were not fetched: the rule is feeds and exchange lists only. Each
 "terms page not read" above is for the owner to confirm before production use.
+
+**No publisher feed is polled by default** (29 Dec 2026). Until then
+`AEGIS_JOB_INDIA_ENABLED=true` alone polled The Economic Times, Business Standard and
+BusinessLine, whose terms the owner has not confirmed (board item O7). All five publisher
+feeds are now `"enabled": false` in the feed file, and one is polled only when
+`AEGIS_JOB_INDIA_PUBLISHER_FEEDS` names it, for example `["businessline-markets"]`. An id
+that is not a publisher feed stops the Indian poll and fails the run. When the owner confirms
+a publisher's terms, turn its feed on in the file and add it to `CLEARED` in
+`tests/unit/test_india_feeds.py`; taking it off the hold list (`docs/feed.md`) is a separate
+step. The exchange feeds are as they were.
 
 ## Identity and dedup
 
@@ -101,6 +111,8 @@ there is one, so it is best-effort and unverified (one live example read `NAUKRI
 
     python -m aegis.jobs.daily --india-only          # one poll, providers skipped
     AEGIS_JOB_INDIA_ENABLED=true python -m aegis.jobs.daily   # with the providers
+
+Both read the exchange feeds only, unless `AEGIS_JOB_INDIA_PUBLISHER_FEEDS` is set.
 
 Settings are in [daily-job.md](daily-job.md). Tests use recorded fixtures in
 `tests/fixtures/feeds/` (real NSE and BSE items trimmed to a few each, and a synthetic

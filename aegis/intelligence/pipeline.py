@@ -40,9 +40,11 @@ from aegis.intelligence.resolution import Resolver, match_keys
 from aegis.intelligence.runtime import name_spans
 from aegis.intelligence.subjects import (
     LinkingContext,
+    company_list_loaded,
     filing_of,
     filing_subject,
     filing_venue,
+    is_filing,
 )
 from aegis.media.storage import ObjectStorage
 from aegis.persistence.models import (
@@ -81,6 +83,11 @@ def stable_id(prefix: str, identity: str) -> str:
     return f"{prefix}_{uuid5(NAMESPACE_URL, identity)}"
 
 
+def signature_id(run_key: str) -> str:
+    """The provenance record of the document a run signed. It exists only once signed."""
+    return stable_id("prov", f"{run_key}:document")
+
+
 def record[T: BaseModel](model: type[T], row: Any) -> T:
     return model.model_validate({k: getattr(row, k) for k in model.model_fields})
 
@@ -109,6 +116,14 @@ class AnalysisPipeline:
         self, repository: IngestionRepository, provenance: ProvenanceService, key_id: str
     ) -> None:
         self.repository, self.provenance, self.key_id = repository, provenance, key_id
+        self.list_loaded = False
+
+    def unlinkable(self, session: Session) -> bool:
+        """True until the Indian company list is loaded, when no filing is linked."""
+        # Counting takes about 10 ms once it is. A loaded list stays loaded: seeding never
+        # deletes, and closes at most 100 listings (registry.CLOSE_LIMIT).
+        self.list_loaded = self.list_loaded or company_list_loaded(session)
+        return not self.list_loaded
 
     def existing(self, analysis_id: str) -> AnalysisResult | None:
         with self.repository.sessions() as session:
@@ -152,14 +167,27 @@ class AnalysisPipeline:
                     .order_by(EntityMentionRow.mention_id)
                 )
             )
-            candidates, names = self.candidates(session, [m.surface for m in mentions])
+            filing = is_filing(session, document_id)
+            if filing and self.unlinkable(session):
+                return mentions, (), {}
+            candidates, names = self.candidates(
+                session, [m.surface for m in mentions], keyed_only=filing
+            )
             return mentions, candidates, names
+
+    def is_filing(self, document_id: str) -> bool:
+        with self.repository.sessions() as session:
+            return is_filing(session, document_id)
 
     @staticmethod
     def candidates(
-        session: Session, surfaces: list[str]
+        session: Session, surfaces: list[str], *, keyed_only: bool = False
     ) -> tuple[tuple[Entity, ...], dict[str, tuple[str, ...]]]:
-        """The entities ``surfaces`` could name, and the stored names of each."""
+        """The entities ``surfaces`` could name, and the stored names of each.
+
+        ``keyed_only`` never offers a small set whole: for Indian filings, where scoring
+        near-miss spellings links one company's filing to another.
+        """
         # Candidates are curated canonical records, never synthesized from model spans.
         # They are found by key: every entity whose stored name or alias equals a
         # mention's match key. That is an index lookup per mention, so the cost does
@@ -180,13 +208,16 @@ class AnalysisPipeline:
         # A small curated set is also offered whole, as before, so entities written
         # without name keys (fixtures, the demo seed) still resolve and near-miss
         # spellings can be scored. Past this size only keyed entities are reachable.
-        small = list(
-            session.scalars(
-                select(EntityRow.entity_id).order_by(EntityRow.entity_id).limit(SMALL_UNIVERSE + 1)
+        if not keyed_only:
+            small = list(
+                session.scalars(
+                    select(EntityRow.entity_id)
+                    .order_by(EntityRow.entity_id)
+                    .limit(SMALL_UNIVERSE + 1)
+                )
             )
-        )
-        if len(small) <= SMALL_UNIVERSE:
-            ids.update(small)
+            if len(small) <= SMALL_UNIVERSE:
+                ids.update(small)
         candidates = tuple(
             record(Entity, row)
             for row in session.scalars(
@@ -208,15 +239,21 @@ class AnalysisPipeline:
         Body links come from this run's resolution analysis. Mappings and names are read
         as stored now, when the link analysis is made; its ``available_at`` records that.
         Of those mappings, only the ones valid on the document's own day are used.
+        A filing gets nothing until the Indian company list is loaded.
         """
         resolver = Resolver()
         with self.repository.sessions() as session:
             document = document_value(session.get(DocumentRow, document_id))  # type: ignore[arg-type]
             day = document_day(document.published_at, document.first_seen_at)
+            filing = is_filing(session, document_id)
+            if filing and self.unlinkable(session):
+                return LinkingContext(document, None, [], [], {}, filing=True)
             subject = filing_subject(session, filing_of(session, document_id), day)
             spans = [surface for surface, _, _ in name_spans(document.title)]
-            candidates, names = self.candidates(session, spans)
-            headline = headline_entities(document.title, candidates, names, resolver)
+            candidates, names = self.candidates(session, spans, keyed_only=filing)
+            headline, namesakes = headline_entities(
+                document.title, candidates, names, resolver, exact=filing
+            )
             body: list[BodyMention] = []
             resolution = session.get(AnalysisRow, stable_id("ana", f"{run_key}:resolution"))
             if resolution is not None and resolution.document_id == document_id:
@@ -243,7 +280,9 @@ class AnalysisPipeline:
                 .order_by(AssetMappingRow.entity_id, *PREFERENCE)
             ):
                 isins.setdefault(mapping.entity_id, mapping.identifier)
-            return LinkingContext(document, subject, headline, body, isins)
+            return LinkingContext(
+                document, subject, headline, body, isins, filing=filing, namesakes=namesakes
+            )
 
     def filing(self, document_id: str) -> tuple[NewsDocument, dict[str, Any] | None]:
         """The document and the filing metadata its collector stored, if it is a filing."""
@@ -515,7 +554,7 @@ class AnalysisPipeline:
             raise ValueError("raw content integrity failure")
         with self.repository.sessions.begin() as session:
             IngestionRepository.lock(session, f"provenance:{run_key}")
-            provenance_id = stable_id("prov", f"{run_key}:document")
+            provenance_id = signature_id(run_key)
             existing = session.get(ProvenanceRow, provenance_id)
             if existing:
                 return provenance_id

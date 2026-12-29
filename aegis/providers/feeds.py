@@ -16,7 +16,7 @@ import html
 import json
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -99,6 +99,14 @@ class FeedFile(BaseModel):
         if len({f.id for f in value}) != len(value) or len({f.url for f in value}) != len(value):
             raise ValueError("feed ids and URLs must be unique")
         return value
+
+    def turn_on(self, ids: Collection[str]) -> "FeedFile":
+        """These publisher feeds on as well. Any other id is refused, so a typo is seen."""
+        unknown = set(ids) - {f.id for f in self.feeds if f.provider == "rss"}
+        if unknown:
+            raise ValueError("not publisher feeds: " + ", ".join(sorted(unknown)))
+        feeds = (f.model_copy(update={"enabled": f.enabled or f.id in ids}) for f in self.feeds)
+        return self.model_copy(update={"feeds": tuple(feeds)})
 
     def enabled(self, provider: str) -> tuple[FeedSpec, ...]:
         return tuple(f for f in self.feeds if f.provider == provider and f.enabled)
