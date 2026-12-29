@@ -25,12 +25,14 @@ from aegis.contracts.feed import (
     FeedItemV2,
     FeedManifest,
     FeedWithdrawal,
+    MarketTiming,
 )
 from aegis.domain.ids import DocumentId
 from aegis.domain.models import AnalysisResult, EntityResolutionResult, EventExtractionResult
 from aegis.entities.validity import TIMEZONE, covers, document_day
 from aegis.ingestion.repository import source_value
 from aegis.intelligence import hold
+from aegis.intelligence.market_time import india_linked, market_timing
 from aegis.intelligence.persistence import from_row
 from aegis.intelligence.pipeline import stable_id
 from aegis.intelligence.read_models import fingerprint, pack, unpack
@@ -397,11 +399,28 @@ def read_v2(
     cursor resumes a v2 sync, with v2's analyses and typed fields."""
     items, more, resume = read(session, after, bound, limit, listing, since, V2_ANALYSES)
     names = entity_names(session, link_entity_ids(a for i in items for a in i.analyses))
+    indian = india_linked(
+        session,
+        {
+            item.document.document_id: {e.entity_id for e in item.entities}
+            | link_entity_ids(item.analyses)
+            for item in items
+            if item.withdrawal is None
+        },
+        bound,
+    )
     upgraded = []
     for item in items:
         links, india_event, novelty = signals(item.analyses, names)
+        document = item.document
+        timing = (
+            market_timing(document.published_at, document.first_seen_at)
+            if document.document_id in indian
+            else MarketTiming()
+        )
         upgraded.append(
             FeedItemV2(
+                **timing.model_dump(),
                 document=item.document,
                 source=item.source,
                 analyses=item.analyses,

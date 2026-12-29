@@ -944,7 +944,7 @@
       },
       "DocumentIntelligenceV2": {
         "additionalProperties": false,
-        "description": "Read contract v2: v1's bundle without sentiment analyses (and their provenance),\nplus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses.",
+        "description": "Read contract v2: v1's bundle without sentiment analyses (and their provenance),\nplus the typed ``links``, ``india_event`` and ``novelty`` of the latest analyses, and\nthe feed's market timing fields.",
         "properties": {
           "analyses": {
             "items": {
@@ -1011,6 +1011,18 @@
               }
             ]
           },
+          "observed_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.",
+            "title": "Observed Lag Seconds"
+          },
           "provenance": {
             "items": {
               "$ref": "#/components/schemas/ProvenanceRecord"
@@ -1018,8 +1030,51 @@
             "title": "Provenance",
             "type": "array"
           },
+          "session": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pre_open",
+                  "regular",
+                  "post_close",
+                  "non_trading_day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.",
+            "title": "Session"
+          },
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "stale_on_arrival": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the observed lag is above 48 hours. Null without a published_at.",
+            "title": "Stale On Arrival"
+          },
+          "tradable_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.",
+            "title": "Tradable From"
           }
         },
         "required": [
@@ -2003,7 +2058,7 @@
       },
       "FeedItemV2": {
         "additionalProperties": false,
-        "description": "A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and\n``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses\nare in ``analyses`` too, so a consumer can check them against the signed manifest.",
+        "description": "A v2 bundle: v1's fields, without sentiment, plus ``links``, ``india_event`` and\n``novelty``. The canonical ``entity_link``, ``india_event`` and ``novelty`` analyses\nare in ``analyses`` too, so a consumer can check them against the signed manifest.\nThe market timing fields are derived from the document's times and are not signed.",
         "properties": {
           "analyses": {
             "items": {
@@ -2070,8 +2125,63 @@
               }
             ]
           },
+          "observed_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "first_seen_at minus published_at. Negative when the source's time is after Aegis saw the item. Null without a published_at.",
+            "title": "Observed Lag Seconds"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pre_open",
+                  "regular",
+                  "post_close",
+                  "non_trading_day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "NSE session at the later of published_at and first_seen_at. Null when that year's holidays are unknown.",
+            "title": "Session"
+          },
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "stale_on_arrival": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the observed lag is above 48 hours. Null without a published_at.",
+            "title": "Stale On Arrival"
+          },
+          "tradable_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First full-session NSE open (09:15 IST) after the later of published_at and first_seen_at. Null when finding it needs a year whose holidays are unknown.",
+            "title": "Tradable From"
           },
           "withdrawal": {
             "anyOf": [
