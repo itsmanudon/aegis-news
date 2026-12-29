@@ -76,15 +76,16 @@ AWKWARD = [
 ]
 
 
-def named(title: str, *, filing: bool) -> list[tuple[str, int]]:
+def named(title: str, *, filing: bool) -> tuple[list[tuple[str, int]], frozenset[str]]:
     # A filing is read without the loose matcher, which takes "Infra" for ICRA.
     return headline_entities(title, ENTITIES, NAMES, Resolver(), exact=filing)
 
 
 def relevances(title: str, subject: Subject | None, *, filing: bool, body=()) -> dict[str, int]:
     try:
+        headline, namesakes = named(title, filing=filing)
         result = EntityLinker().link(
-            doc(title), subject, named(title, filing=filing), list(body), {}, filing=filing
+            doc(title), subject, headline, list(body), {}, filing=filing, namesakes=namesakes
         )
     except NoPredictions:
         return {}
@@ -130,3 +131,73 @@ def test_a_news_headline_scores_as_before():
     assert relevances("CRISIL profit jumps 20%", None, filing=False) == {crisil: 100}
     title = "TCS outlook raised by CRISIL"
     assert relevances(title, None, filing=False) == {tcs: 90, crisil: 80}
+
+
+RIL, M_AND_M = IDS["Reliance Industries Limited"], IDS["Mahindra & Mahindra Limited"]
+SBI = IDS["State Bank of India"]
+TATA_STEEL = IDS["Tata Steel Limited"]
+
+
+@pytest.mark.parametrize(
+    ("title", "named_company"),
+    [
+        ("Reliance Commercial Finance downgraded to D", RIL),
+        ("Reliance Home Finance defaults on debentures", RIL),
+        ("Reliance Power shares jump 10%", RIL),
+        ("RELIANCE POWER SHARES JUMP", RIL),
+        ("Lenders take Reliance Capital to court", RIL),
+        ("Reliance Infrastructure wins arbitration", RIL),
+        ("Reliance General Insurance gets a new owner", RIL),
+        ("Mahindra Rural Housing Finance raises Rs 500 crore", M_AND_M),
+        ("Larsen Projects Finance names a new director", IDS["Larsen & Toubro Limited"]),
+        ("State Bank of Pakistan holds rates", SBI),
+    ],
+)
+def test_news_of_a_company_that_shares_a_short_name_does_not_alert(title, named_company):
+    assert relevances(title, None, filing=False) == {named_company: 70}
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Reliance shares rise 3%", {RIL: 100}),
+        ("Reliance Shares Rise 3%", {RIL: 100}),
+        ("Reliance Q3 Results: Profit Up 9%", {RIL: 100}),
+        ("Reliance Industries to invest in green energy", {RIL: 100}),
+        ("Reliance to buy power assets", {RIL: 100}),
+        ("RIL profit beats estimates", {RIL: 100}),
+        ("Reliance Jio adds 4 million users", {RIL: 100}),
+        ("Mahindra unveils new SUV", {M_AND_M: 100}),
+        ("State Bank of India raises deposit rates", {SBI: 100}),
+        ("State Bank raises deposit rates", {SBI: 100}),
+        ("Tata Steel cuts jobs in Port Talbot", {TATA_STEEL: 100}),
+        ("Bajaj Finance Q3 profit rises", {IDS["Bajaj Finance Limited"]: 100}),
+        ("TCS wins deal from State Bank", {IDS["Tata Consultancy Services Limited"]: 90, SBI: 80}),
+        # The company's own name elsewhere in the headline counts in full.
+        ("Reliance Power signs coal deal with Reliance Industries", {RIL: 100}),
+        ("Reliance Capital sale: RIL stays out", {RIL: 100}),
+        # Only the companies the story is about are ranked.
+        ("Reliance Capital sued by HDFC Bank", {RIL: 70, IDS["HDFC Bank Limited"]: 100}),
+    ],
+)
+def test_ordinary_news_headlines_keep_their_scores(title, expected):
+    assert relevances(title, None, filing=False) == expected
+
+
+def test_tata_motors_keeps_its_headlines():
+    """Listed as Tata Motors Passenger Vehicles, so "Tata Motors" is a short name too."""
+    entity = Entity(
+        entity_id=RIL,
+        canonical_name="Tata Motors Passenger Vehicles Limited",
+        kind="organization",
+        created_at=NOW,
+    )
+    names = {RIL: ("tata motors passenger vehicles", "tata motors")}
+
+    def weak(title):
+        found, namesakes = headline_entities(title, (entity,), names, Resolver())
+        assert [entity_id for entity_id, _ in found] == [RIL]
+        return bool(namesakes)
+
+    assert not weak("Tata Motors cuts prices") and not weak("Tata Motors Cuts Prices")
+    assert weak("Tata Motors Finance raises funds")

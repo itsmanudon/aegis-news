@@ -67,7 +67,7 @@ def rows(result) -> dict[str, EntityLinkResult]:
 
 
 def headline(title: str) -> list[tuple[str, int]]:
-    return headline_entities(title, ENTITIES, NAMES, Resolver())
+    return headline_entities(title, ENTITIES, NAMES, Resolver())[0]
 
 
 def test_headline_scan_takes_the_longest_name_and_keeps_order():

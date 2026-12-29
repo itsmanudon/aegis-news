@@ -25,6 +25,8 @@ class LinkingContext:
     body: list[BodyMention]
     isins: dict[str, str]
     filing: bool = False
+    # Headline entities named only by a short name that starts another company's.
+    namesakes: frozenset[str] = frozenset()
 
 
 def article_of(session: Session, document_id: str) -> ColumnElement[bool]:

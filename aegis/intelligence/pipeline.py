@@ -251,7 +251,9 @@ class AnalysisPipeline:
             subject = filing_subject(session, filing_of(session, document_id), day)
             spans = [surface for surface, _, _ in name_spans(document.title)]
             candidates, names = self.candidates(session, spans, keyed_only=filing)
-            headline = headline_entities(document.title, candidates, names, resolver, exact=filing)
+            headline, namesakes = headline_entities(
+                document.title, candidates, names, resolver, exact=filing
+            )
             body: list[BodyMention] = []
             resolution = session.get(AnalysisRow, stable_id("ana", f"{run_key}:resolution"))
             if resolution is not None and resolution.document_id == document_id:
@@ -278,7 +280,9 @@ class AnalysisPipeline:
                 .order_by(AssetMappingRow.entity_id, *PREFERENCE)
             ):
                 isins.setdefault(mapping.entity_id, mapping.identifier)
-            return LinkingContext(document, subject, headline, body, isins, filing=filing)
+            return LinkingContext(
+                document, subject, headline, body, isins, filing=filing, namesakes=namesakes
+            )
 
     def filing(self, document_id: str) -> tuple[NewsDocument, dict[str, Any] | None]:
         """The document and the filing metadata its collector stored, if it is a filing."""

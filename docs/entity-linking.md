@@ -49,7 +49,7 @@ stood on the filing's day.
 
 ### Filings need the company list, and exact names
 
-Two rules for exchange filings, 29 Dec 2026. News is unchanged.
+Two rules for exchange filings, 29 Dec 2026. News keeps the loose matcher.
 
 - **No near-miss spellings.** While Aegis stores 1,000 entities or fewer, the resolver also
   scores every one of them by similarity ([instruments.md](instruments.md), "Small curated
@@ -108,6 +108,7 @@ The longest span wins ("Bharat Heavy Electricals", not also "Bharat").
 | --- | --- |
 | The filing's own company | 100 |
 | A filing's headline, anyone but the filer | 70 |
+| A news headline, a short name that starts another company's | 70 |
 | A news headline, the only linked entity there | 100 |
 | A news headline, the first of several | 90 |
 | A news headline, any other | 80 |
@@ -127,9 +128,22 @@ CRISIL. `tests/unit/test_filing_links.py` holds 17 such headlines: unlisted sist
 rating agencies, registrars, auditors, lenders, trustees and exchanges. Stored analyses keep
 their old scores until the document is analysed again.
 
-**News is unchanged, so the same mistake is still possible there**: a news headline about an
-unlisted "Reliance ..." company links Reliance Industries at 90 or 100, unless the longer
-name is in the company list.
+**News headlines: a short name another company shares scores 70** (29 Dec 2026). "Reliance" is
+a short name of Reliance Industries, so "Reliance Power shares jump" scored it 100. A stored
+short name now stays below 75 when the words right after it name another company: "Power",
+"Capital", "Finance" and the like, "Home Finance" or "General Insurance", or "of Pakistan"
+after "State Bank". The company's full name or an acronym such as "RIL" elsewhere in the
+headline still counts in full. "Reliance shares rise 3%", "Reliance Jio ..." and "Tata Motors
+cuts prices" score as before. The words are `COMPANY_WORDS` in `aegis/intelligence/linking.py`.
+
+Still wrong in news, because no short word list tells them apart:
+
+- A full name or acronym that starts an unlisted subsidiary's: "Tata Steel Downstream
+  Products", "SBI Global Factors", "Kotak Mahindra Prime".
+- A rating agency, lender or exchange named in a story about somebody else ("... downgraded by
+  CRISIL") scores 80 to 100.
+- A title-case headline such as "Reliance Capital Spending Rises" scores 70, so it does not
+  alert.
 
 ## Resolver revision 4
 
